@@ -12,10 +12,11 @@ services:
       - SV_LAN=1
       - RCON_HOST=127.0.0.1
       - RCON_PORT=27015
-      - RCON_PASSWORD=kiberone_css_rcon_2026
+      # Значения берутся из .env (см. .env.example)
+      - RCON_PASSWORD=${RCON_PASSWORD:-change-me-rcon}
       - WEB_PORT=18081
-      - WEB_PASSWORD=css_admin_2026
-      - WEB_SECRET_KEY=css-kiberone-secret-change-me
+      - WEB_PASSWORD=${WEB_PASSWORD:-change-me-web}
+      - WEB_SECRET_KEY=${WEB_SECRET_KEY:-change-me-secret}
       - LOGS_DIR=/home/csserver/css-server/cstrike/logs
       # Опционально: Game Server Login Token для листинга в интернете
       - GSLT=${GSLT:-}

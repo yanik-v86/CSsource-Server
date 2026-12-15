@@ -35,7 +35,7 @@ SOURCEMOD_DIR = os.path.join(CSTRIKE_DIR, 'addons', 'sourcemod')
 AUTH_CONFIG_PATH = os.path.join(SOURCEMOD_DIR, 'configs', 'kiberone_auth.txt')
 
 app = Flask(__name__)
-app.secret_key = os.environ.get('WEB_SECRET_KEY', 'css-kiberone-secret-change-me')
+app.secret_key = os.environ.get('WEB_SECRET_KEY', 'change-me-secret')
 app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE='Lax',
@@ -45,8 +45,8 @@ socketio = SocketIO(app, cors_allowed_origins='*', async_mode='threading')
 
 RCON_HOST = os.environ.get('RCON_HOST', '127.0.0.1')
 RCON_PORT = int(os.environ.get('RCON_PORT', '27015'))
-RCON_PASSWORD = os.environ.get('RCON_PASSWORD', 'kiberone_css_rcon_2026')
-WEB_PASSWORD = os.environ.get('WEB_PASSWORD', 'css_admin_2026')
+RCON_PASSWORD = os.environ.get('RCON_PASSWORD', 'change-me-rcon')
+WEB_PASSWORD = os.environ.get('WEB_PASSWORD', 'change-me-web')
 WEB_PORT = int(os.environ.get('WEB_PORT', '18081'))
 
 # изменяемый в рантайме RCON-пароль (если админ меняет через панель)
@@ -190,29 +190,55 @@ def _clamp_password_length(value) -> int:
     return max(PASSWORD_MIN_LENGTH, min(PASSWORD_MAX_LENGTH, length))
 
 
+def _read_registry_settings() -> dict:
+    try:
+        with open(REGISTRY_SETTINGS_PATH, encoding='utf-8') as f:
+            stored = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return stored if isinstance(stored, dict) else {}
+
+
+def _write_registry_settings(data):
+    try:
+        os.makedirs(STATE_DIR, exist_ok=True)
+        tmp = REGISTRY_SETTINGS_PATH + '.tmp'
+        with open(tmp, 'w', encoding='utf-8') as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, REGISTRY_SETTINGS_PATH)
+    except OSError:
+        pass
+
+
 def get_password_length() -> int:
     """Длина автоматически генерируемых паролей игроков (3–64, по умолчанию 4)."""
     with _registry_settings_lock:
-        try:
-            with open(REGISTRY_SETTINGS_PATH, encoding='utf-8') as f:
-                stored = json.load(f)
-        except (OSError, ValueError):
-            return PASSWORD_DEFAULT_LENGTH
-        if not isinstance(stored, dict) or 'password_length' not in stored:
-            return PASSWORD_DEFAULT_LENGTH
-        return _clamp_password_length(stored.get('password_length'))
+        stored = _read_registry_settings()
+    if 'password_length' not in stored:
+        return PASSWORD_DEFAULT_LENGTH
+    return _clamp_password_length(stored.get('password_length'))
 
 
 def set_password_length(value) -> int:
     length = _clamp_password_length(value)
     with _registry_settings_lock:
-        try:
-            os.makedirs(STATE_DIR, exist_ok=True)
-            with open(REGISTRY_SETTINGS_PATH, 'w', encoding='utf-8') as f:
-                json.dump({'password_length': length}, f, ensure_ascii=False, indent=2)
-        except OSError:
-            pass
+        stored = _read_registry_settings()
+        stored['password_length'] = length
+        _write_registry_settings(stored)
     return length
+
+
+def get_registry_active_match_id() -> str:
+    with _registry_settings_lock:
+        stored = _read_registry_settings()
+    return str(stored.get('active_match_id') or '')
+
+
+def set_registry_active_match_id(match_id):
+    with _registry_settings_lock:
+        stored = _read_registry_settings()
+        stored['active_match_id'] = str(match_id or '')
+        _write_registry_settings(stored)
 
 
 def _clean_password(value) -> str:
@@ -253,12 +279,18 @@ def load_registry() -> list:
         steamid = re.sub(r'[\s\x00-\x1f]', '', str(item.get('steamid') or ''))[:64]
         if not name or not password:
             continue
+        enabled_raw = item.get('enabled', True)
+        if isinstance(enabled_raw, str):
+            enabled = enabled_raw.strip().lower() in ('1', 'true', 'on', 'yes')
+        else:
+            enabled = bool(enabled_raw)
         players.append({
             'id': str(item.get('id') or uuid.uuid4().hex[:12]),
             'name': name,
             'password': password,
             'team': team,
             'steamid': steamid,
+            'enabled': enabled,
         })
     return players
 
@@ -272,6 +304,8 @@ def sync_auth_config(players=None):
         '# password<TAB>name<TAB>team(ct|t|spec)<TAB>steamid(* = any)',
     ]
     for p in players:
+        if not p.get('enabled', True):
+            continue
         password = _clean_password(p.get('password'))
         name = _clean_registry_name(p.get('name'))
         team = str(p.get('team') or 'spec').strip().lower()
@@ -640,6 +674,8 @@ def _sanitize(item, value):
 # ---------------------------------------------------------------------------
 SERIES_DEFAULT = {
     'name': '', 'format': 'BO3', 'ct': 0, 't': 0, 'maps': [],
+    # названия команд для слотов ct (команда A) и t (команда B) в матче лиги
+    'team_ct_name': '', 'team_t_name': '',
     # счёт текущей карты (победы в раундах), обновляется по логам CS:S
     'round_ct': 0, 'round_t': 0, 'map': '', 'last_map_winner': '',
     'round_winlimit': 0, 'round_maxrounds': 0,
@@ -715,6 +751,8 @@ def load_series():
     maps = data.get('maps')
     data['maps'] = [side for side in maps if side in ('ct', 't')] if isinstance(maps, list) else []
     data['name'] = str(data.get('name') or '')
+    data['team_ct_name'] = str(data.get('team_ct_name') or '')
+    data['team_t_name'] = str(data.get('team_t_name') or '')
     data['map'] = str(data.get('map') or '')
     data['last_map_winner'] = str(data.get('last_map_winner') or '')
     data['bots_enabled'] = str(data.get('bots_enabled')).lower() in ('1', 'true', 'on', 'yes')
@@ -764,6 +802,8 @@ def load_notification():
             'format': str(stored.get('format') or 'BO3'),
             'ct': max(0, int(stored.get('ct') or 0)),
             't': max(0, int(stored.get('t') or 0)),
+            'team_ct_name': str(stored.get('team_ct_name') or ''),
+            'team_t_name': str(stored.get('team_t_name') or ''),
             'maps': [m for m in (stored.get('maps') or []) if m in ('ct', 't')],
             'map': str(stored.get('map') or ''),
             'created_at': str(stored.get('created_at') or ''),
@@ -808,6 +848,8 @@ def _create_notification_locked(series):
         'format': str(series.get('format') or 'BO3'),
         'ct': int(series.get('ct') or 0),
         't': int(series.get('t') or 0),
+        'team_ct_name': str(series.get('team_ct_name') or ''),
+        'team_t_name': str(series.get('team_t_name') or ''),
         'maps': [m for m in (series.get('maps') or []) if m in ('ct', 't')],
         'map': str(series.get('map') or ''),
         'created_at': time.strftime('%Y-%m-%d %H:%M:%S'),
@@ -928,9 +970,19 @@ def _apply_round_win(event):
         map_result = None
         if ended:
             if winner:
-                data[winner] += 1
-                data['maps'].append(winner)
-                data['last_map_winner'] = winner
+                series_winner_label = winner
+                if league is not None:
+                    try:
+                        team_key = league.team_for_side(winner, str(data.get('map') or ''))
+                    except Exception:
+                        team_key = ''
+                    if team_key == 'a':
+                        series_winner_label = 'ct'
+                    elif team_key == 'b':
+                        series_winner_label = 't'
+                data[series_winner_label] += 1
+                data['maps'].append(series_winner_label)
+                data['last_map_winner'] = series_winner_label
                 map_result = {
                     'map': str(data.get('map') or ''),
                     'winner': winner,
@@ -1057,21 +1109,13 @@ def _league_apply_match(match_data, preserve=False):
         data = load_series()
         data['format'] = fmt
         data['name'] = f'{name_a} vs {name_b}'[:80]
+        data['team_ct_name'] = name_a[:40]
+        data['team_t_name'] = name_b[:40]
         data['round_ct'] = 0
         data['round_t'] = 0
         data['last_map_winner'] = ''
         if preserve:
             maps = []
-            side_by_number = {}
-            for item in (match_data or {}).get('sideDraw') or []:
-                if isinstance(item, dict):
-                    try:
-                        side_by_number[int(item.get('mapNumber'))] = (
-                            str(item.get('sideA') or 'CT').upper(),
-                            str(item.get('sideB') or 'T').upper(),
-                        )
-                    except (TypeError, ValueError):
-                        pass
             reported = [
                 m for m in ((match_data or {}).get('maps') or [])
                 if isinstance(m, dict)
@@ -1079,22 +1123,16 @@ def _league_apply_match(match_data, preserve=False):
             reported.sort(key=lambda m: int(m.get('mapNumber') or 0))
             for item in reported:
                 try:
-                    number = int(item.get('mapNumber') or 0)
                     score_a = int(item.get('scoreA') or 0)
                     score_b = int(item.get('scoreB') or 0)
                 except (TypeError, ValueError):
                     continue
                 if score_a == score_b:
                     continue
-                sides = side_by_number.get(number)
-                side_a = str(item.get('sideA') or (sides[0] if sides else 'CT')).upper()
-                side_b = str(item.get('sideB') or (sides[1] if sides else 'T')).upper()
-                if side_a not in ('CT', 'T'):
-                    side_a = 'CT'
-                if side_b not in ('CT', 'T') or side_b == side_a:
-                    side_b = 'T' if side_a == 'CT' else 'CT'
-                winner_side = side_a if score_a > score_b else side_b
-                maps.append('ct' if winner_side == 'CT' else 't')
+                # Слот 'ct' локальной серии — команда A, 't' — команда B.
+                # Победитель карты определяется по счёту команд, а не по
+                # стороне CT/T (жеребьёвка сторон может меняться от карты к карте).
+                maps.append('ct' if score_a > score_b else 't')
             data['maps'] = maps
             data['ct'] = sum(1 for m in maps if m == 'ct')
             data['t'] = sum(1 for m in maps if m == 't')
@@ -1136,6 +1174,9 @@ def _league_sync_players(match_data, map_number=1):
 
     entries = []
     changed = False
+    roster_ids = set()
+    roster_names = set()
+    roster_ext_keys = set()
     with _registry_lock:
         players = load_registry()
         used_passwords = {p['password'] for p in players}
@@ -1143,7 +1184,7 @@ def _league_sync_players(match_data, map_number=1):
         by_steam = {}
         for p in players:
             steam = p.get('steamid') or ''
-            key = normalize_steam64(steam) or steam.strip()
+            key = normalize_steam64(steam) or steam.strip().casefold()
             if key:
                 by_steam[key] = p
 
@@ -1160,7 +1201,10 @@ def _league_sync_players(match_data, map_number=1):
                 if not nickname:
                     continue
                 external_id = str(site_player.get('externalId') or '').strip()[:64]
-                ext_key = normalize_steam64(external_id) or external_id
+                ext_key = normalize_steam64(external_id) or external_id.casefold()
+                if ext_key:
+                    roster_ext_keys.add(ext_key)
+                roster_names.add(nickname.casefold())
                 account = by_steam.get(ext_key) if ext_key else None
                 if account is None:
                     account = by_name.get(nickname.casefold())
@@ -1178,6 +1222,7 @@ def _league_sync_players(match_data, map_number=1):
                         'password': password,
                         'team': registry_team,
                         'steamid': external_id,
+                        'enabled': True,
                     }
                     players.append(account)
                     by_name[nickname.casefold()] = account
@@ -1203,6 +1248,8 @@ def _league_sync_players(match_data, map_number=1):
                         used_passwords.add(password)
                         account['password'] = password
                         changed = True
+                if account.get('id'):
+                    roster_ids.add(str(account.get('id')))
                 entries.append({
                     'id': account.get('id'),
                     'playerId': str(site_player.get('id') or '').strip(),
@@ -1214,8 +1261,32 @@ def _league_sync_players(match_data, map_number=1):
                     'teamKey': key,
                     'side': side,
                     'password': account.get('password'),
+                    'enabled': account.get('enabled', True),
                     'created': created,
                 })
+
+        # При старте нового матча лиги отключаем все аккаунты, которых нет
+        # в составах обеих команд. Игрок, указанный в обеих командах,
+        # остаётся активным. Повторные синхронизации той же карты/матча
+        # не перетирают ручное включение/отключение из панели.
+        match_id = str(((match_data or {}).get('match') or {}).get('id') or '')
+        if match_id and (roster_ids or roster_names or roster_ext_keys):
+            if get_registry_active_match_id() != match_id:
+                for p in players:
+                    name_key = str(p.get('name') or '').casefold()
+                    steam_key = (
+                        normalize_steam64(p.get('steamid'))
+                        or str(p.get('steamid') or '').strip().casefold()
+                    )
+                    keep = bool(
+                        str(p.get('id') or '') in roster_ids
+                        or name_key in roster_names
+                        or (steam_key and steam_key in roster_ext_keys)
+                    )
+                    if bool(p.get('enabled', True)) != keep:
+                        p['enabled'] = keep
+                        changed = True
+                set_registry_active_match_id(match_id)
 
         if changed:
             save_registry(players)
@@ -1503,6 +1574,42 @@ def api_registry_require():
     return jsonify({'ok': True, 'require_auth': value == '1', 'result': result})
 
 
+@app.route('/api/registry/enabled', methods=['POST'])
+@login_required
+def api_registry_enabled():
+    payload = request.get_json(silent=True) or request.form
+    entry_id = str(payload.get('id') or '').strip()
+    if not entry_id:
+        return jsonify({'ok': False, 'error': 'Не указан id игрока'}), 400
+    raw = payload.get('enabled')
+    if isinstance(raw, bool):
+        enabled = raw
+    else:
+        value = str(raw if raw is not None else '').strip().lower()
+        if value in ('1', 'true', 'on', 'yes'):
+            enabled = True
+        elif value in ('0', 'false', 'off', 'no'):
+            enabled = False
+        else:
+            return jsonify({'ok': False, 'error': 'Требуется значение enabled: true/false'}), 400
+
+    with _registry_lock:
+        players = load_registry()
+        target = next((p for p in players if p['id'] == entry_id), None)
+        if target is None:
+            return jsonify({'ok': False, 'error': 'Игрок не найден'}), 404
+        target['enabled'] = enabled
+        save_registry(players)
+
+    _reload_auth_plugin()
+    return jsonify({
+        'ok': True,
+        'player': target,
+        'players': players,
+        'auth_plugin': auth_plugin_available(),
+    })
+
+
 @app.route('/api/registry/add', methods=['POST'])
 @login_required
 def api_registry_add():
@@ -1537,6 +1644,7 @@ def api_registry_add():
             'password': password,
             'team': team,
             'steamid': steamid,
+            'enabled': True,
         }
         players.append(player)
         save_registry(players)
@@ -1746,6 +1854,8 @@ def api_series():
             data['round_ct'] = 0
             data['round_t'] = 0
             data['last_map_winner'] = ''
+            data['team_ct_name'] = ''
+            data['team_t_name'] = ''
             _pending_map_end.clear()
         if payload.get('add_map'):
             side = payload['add_map']
@@ -2089,6 +2199,14 @@ except Exception:
 # Реестр игроков синхронизируем в конфиг SourceMod-плагина
 try:
     sync_auth_config()
+except Exception:
+    pass
+
+# Если панель перезапустилась во время активного матча лиги — применяем
+# состав матча к реестру (в т.ч. отключаем игроков прошлых матчей).
+try:
+    if league is not None and league.state.get('active_match'):
+        league.sync_active_roster()
 except Exception:
     pass
 

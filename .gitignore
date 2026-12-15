@@ -1,10 +1,16 @@
 __pycache__/
 *.pyc
 *.pyo
+*.DS_Store
+
+# Логи
 logs/
-data/tournament.json
-data/tournament_notification.json
-.DS_Store
-data/league.json
-data/integration.json
-data/registry.json
+
+# Секреты и локальная конфигурация
+.env
+.env.*
+!.env.example
+
+# Runtime-данные сервера (игроки, статистика, состояние турнира)
+data/*
+!data/.gitkeep

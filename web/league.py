@@ -591,6 +591,39 @@ class LeagueIntegration:
             self.state['roster_match_id'] = str(((active or {}).get('match') or {}).get('id') or '')
             self._save_locked()
 
+    def _active_map_context_locked(self, active, map_name=''):
+        """Текущая карта матча лиги: номер, стороны команд A/B (под self._lock)."""
+        current = self.state.get('current_map')
+        if not current:
+            current = self._new_current_map(active, map_name)
+        map_number = _as_int(current.get('mapNumber'), 1) or 1
+        sides = self._side_draw_for(active, map_number)
+        side_a = str(current.get('sideA') or sides[0]).upper()
+        side_b = str(current.get('sideB') or sides[1]).upper()
+        if side_a not in ('CT', 'T'):
+            side_a = sides[0]
+        if side_b not in ('CT', 'T') or side_b == side_a:
+            side_b = 'T' if side_a == 'CT' else 'CT'
+        return current, map_number, side_a, side_b
+
+    def team_for_side(self, winner_side, map_name=''):
+        """Определить команду матча лиги ('a'|'b') по победившей стороне карты.
+
+        Нужна локальной серии: на разных картах жеребьёвка сторон может
+        меняться, поэтому 'ct'/'t' в логе — это сторона, а не команда A/B.
+        Возвращает '' если активного матча лиги нет.
+        """
+        side = str(winner_side or '').lower()
+        if side not in ('ct', 't'):
+            return ''
+        with self._lock:
+            active = self.state.get('active_match')
+            if not active or self._match_finished(active):
+                return ''
+            _, _, side_a, _ = self._active_map_context_locked(active, map_name)
+            winner_is_a = (side == 'ct' and side_a == 'CT') or (side == 't' and side_a == 'T')
+            return 'a' if winner_is_a else 'b'
+
     def on_map_end(self, result):
         """Вызывается после завершения карты по логам CS:S.
 
@@ -613,18 +646,9 @@ class LeagueIntegration:
 
             match = active.get('match') or {}
             match_id = str(match.get('id') or '')
-            current = self.state.get('current_map')
-            if not current:
-                current = self._new_current_map(active, result.get('map') or '')
-            map_number = _as_int(current.get('mapNumber'), 1) or 1
-            sides = self._side_draw_for(active, map_number)
-            side_a = str(current.get('sideA') or sides[0]).upper()
-            side_b = str(current.get('sideB') or sides[1]).upper()
-            if side_a not in ('CT', 'T'):
-                side_a = sides[0]
-            if side_b not in ('CT', 'T') or side_b == side_a:
-                side_b = 'T' if side_a == 'CT' else 'CT'
-                side_a = 'CT' if side_b == 'T' else 'T'
+            current, map_number, side_a, side_b = self._active_map_context_locked(
+                active, result.get('map') or ''
+            )
             if side_a == 'CT':
                 score_a, score_b = score_ct, score_t
             else:

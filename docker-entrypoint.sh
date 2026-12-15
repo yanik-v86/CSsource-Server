@@ -18,7 +18,7 @@ if [ ! -f "$CFG_DIR/server.cfg" ]; then
   cat > "$CFG_DIR/server.cfg" <<'EOF'
 // Counter-Strike: Source — базовый конфиг сервера
 hostname "KIBERONE · CS:S LAN"
-rcon_password "kiberone_css_rcon_2026"
+rcon_password "change-me-rcon"
 sv_lan 1
 sv_password ""
 sv_region 255

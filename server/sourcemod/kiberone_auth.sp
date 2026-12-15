@@ -23,6 +23,7 @@ int g_EntryCount = 0;
 bool g_Authed[MAXPLAYERS + 1];
 char g_AuthedName[MAXPLAYERS + 1][64];
 char g_AuthedTeam[MAXPLAYERS + 1][8];
+char g_AuthedPassword[MAXPLAYERS + 1][65];
 bool g_ForceName[MAXPLAYERS + 1];
 float g_LastForceName[MAXPLAYERS + 1];
 
@@ -121,6 +122,7 @@ void ResetClient(int client)
     g_Authed[client] = false;
     g_AuthedName[client][0] = '\0';
     g_AuthedTeam[client][0] = '\0';
+    g_AuthedPassword[client][0] = '\0';
     g_ForceName[client] = false;
     g_LastForceName[client] = 0.0;
 }
@@ -311,8 +313,46 @@ public Action Command_Login(int client, int args)
 public Action Command_Reload(int client, int args)
 {
     int count = LoadEntries();
+    RevokeDisabledClients();
     ReplyToCommand(client, "[KIBERONE] Загружено игроков: %d", count);
     return Plugin_Handled;
+}
+
+void RevokeDisabledClients()
+{
+    for (int i = 1; i <= MaxClients; i++)
+    {
+        if (!IsClientInGame(i) || IsFakeClient(i) || !g_Authed[i])
+        {
+            continue;
+        }
+
+        bool allowed = false;
+        for (int j = 0; j < g_EntryCount; j++)
+        {
+            if (StrEqual(g_Entries[j].password, g_AuthedPassword[i], true))
+            {
+                allowed = true;
+                break;
+            }
+        }
+        if (allowed)
+        {
+            continue;
+        }
+
+        g_Authed[i] = false;
+        g_AuthedName[i][0] = '\0';
+        g_AuthedTeam[i][0] = '\0';
+        g_AuthedPassword[i][0] = '\0';
+        g_ForceName[i] = false;
+
+        PrintToChat(i, "[KIBERONE] Ваш аккаунт отключён или заменён новым составом матча.");
+        if (GetClientTeam(i) != 1)
+        {
+            ChangeClientTeam(i, 1);
+        }
+    }
 }
 
 void TryAutoLogin(int client)
@@ -373,6 +413,7 @@ void AttemptAuth(int client, const char[] password)
     g_Authed[client] = true;
     strcopy(g_AuthedName[client], sizeof(g_AuthedName[]), g_Entries[found].name);
     strcopy(g_AuthedTeam[client], sizeof(g_AuthedTeam[]), g_Entries[found].team);
+    strcopy(g_AuthedPassword[client], sizeof(g_AuthedPassword[]), g_Entries[found].password);
 
     LogMessage("Auth success: client %L -> \"%s\" (%s)", client, g_Entries[found].name, g_Entries[found].team);
 

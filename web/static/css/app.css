@@ -521,7 +521,7 @@ textarea { resize: vertical; min-height: 90px; }
   padding: 26px;
 }
 .team { display: flex; flex-direction: column; align-items: center; gap: 12px; }
-.team-name { font-size: 1.4rem; font-weight: 800; letter-spacing: 0.14em; }
+.team-name { font-size: 1.15rem; font-weight: 800; letter-spacing: 0.06em; line-height: 1.2; text-align: center; overflow-wrap: anywhere; }
 .team.ct .team-name { color: var(--ct); text-shadow: 0 0 18px rgba(77, 171, 247, 0.5); }
 .team.t .team-name { color: var(--t); text-shadow: 0 0 18px rgba(255, 138, 61, 0.5); }
 .team-score { font-family: var(--mono); font-size: 3.4rem; font-weight: 800; line-height: 1; }
@@ -789,6 +789,8 @@ body.win-notice-open { overflow: hidden; }
 
 /* ---------------- Player registry ---------------- */
 #registry-form { margin-bottom: 18px; }
+#registry-table tr.disabled td { opacity: 0.55; }
+#registry-table tr.disabled td:last-child { opacity: 1; }
 .registry-require {
   display: flex;
   align-items: center;

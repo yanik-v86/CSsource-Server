@@ -74,10 +74,11 @@ ENV MAP=de_dust2
 ENV SV_LAN=1
 ENV RCON_HOST=127.0.0.1
 ENV RCON_PORT=27015
-ENV RCON_PASSWORD=kiberone_css_rcon_2026
+# Секреты задаются через .env / docker-compose (см. .env.example)
+ENV RCON_PASSWORD=change-me-rcon
 ENV WEB_PORT=18081
-ENV WEB_PASSWORD=css_admin_2026
-ENV WEB_SECRET_KEY=css-kiberone-secret-change-me
+ENV WEB_PASSWORD=change-me-web
+ENV WEB_SECRET_KEY=change-me-secret
 ENV GSLT=
 
 COPY --chown=csserver:csserver docker-entrypoint.sh /home/csserver/docker-entrypoint.sh

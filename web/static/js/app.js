@@ -347,22 +347,26 @@
     }
     if (passwordLength != null) applyPasswordLength(passwordLength);
     if (!registryPlayers.length) {
-      table.innerHTML = '<tbody><tr><td colspan="5" class="empty">Пока нет зарегистрированных игроков</td></tr></tbody>';
+      table.innerHTML = '<tbody><tr><td colspan="6" class="empty">Пока нет зарегистрированных игроков</td></tr></tbody>';
       return;
     }
-    const head = '<thead><tr><th>Имя</th><th>Пароль</th><th>Команда</th><th>SteamID</th><th>Действия</th></tr></thead>';
+    const head = '<thead><tr><th>Имя</th><th>Пароль</th><th>Команда</th><th>SteamID</th><th>Статус</th><th>Действия</th></tr></thead>';
     const body = registryPlayers.map(p => {
       const team = p.team || 'spec';
       const teamClass = team === 'ct' ? 'ct' : (team === 't' ? 't' : 'none');
       const teamLabel = team === 'ct' ? 'CT' : (team === 't' ? 'T' : 'SPEC');
-      return '<tr data-reg-id="' + esc(p.id) + '">' +
+      const enabled = p.enabled !== false;
+      return '<tr data-reg-id="' + esc(p.id) + '"' + (enabled ? '' : ' class="disabled"') + '>' +
         '<td class="pname">' + esc(p.name) + '</td>' +
         '<td class="mono">' + esc(p.password) + '</td>' +
         '<td><span class="team-pill ' + teamClass + '">' + teamLabel + '</span></td>' +
         '<td class="mono">' + esc(p.steamid || '* — любой') + '</td>' +
+        '<td>' + (enabled ? '<span class="badge ok">Активен</span>' : '<span class="badge warn">Отключён</span>') + '</td>' +
         '<td><div class="row-actions">' +
           '<button class="btn small ghost" data-reg-copy="' + esc(p.password) + '">Копировать</button>' +
           '<button class="btn small" data-reg-password="' + esc(p.id) + '">Сменить пароль</button>' +
+          '<button class="btn small' + (enabled ? ' ghost' : ' primary') + '" data-reg-toggle="' + esc(p.id) +
+            '" data-reg-enabled="' + (enabled ? '1' : '0') + '">' + (enabled ? 'Отключить' : 'Включить') + '</button>' +
           '<button class="btn small danger" data-reg-delete="' + esc(p.id) + '">Удалить</button>' +
         '</div></td>' +
       '</tr>';
@@ -821,6 +825,24 @@
       return;
     }
 
+    const regToggle = ev.target.closest('[data-reg-toggle]');
+    if (regToggle) {
+      const id = regToggle.dataset.regToggle;
+      const enabled = regToggle.dataset.regEnabled !== '1';
+      const player = registryPlayers.find(x => x.id === id);
+      try {
+        const data = await api('/api/registry/enabled', {
+          method: 'POST',
+          body: { id, enabled },
+        });
+        renderRegistry(data.players, data.auth_plugin);
+        toast('Игрок ' + (player ? player.name : '') + (enabled ? ' включён' : ' отключён'), 'ok');
+      } catch (e) {
+        toast('Ошибка: ' + e.message, 'err');
+      }
+      return;
+    }
+
     const regDel = ev.target.closest('[data-reg-delete]');
     if (regDel) {
       const id = regDel.dataset.regDelete;
@@ -882,6 +904,8 @@
     const fmtEl = $('#series-format');
     if (nameEl) nameEl.value = s.name || '';
     if (fmtEl && s.format) fmtEl.value = s.format;
+    setText('series-name-ct', s.team_ct_name || 'CT');
+    setText('series-name-t', s.team_t_name || 'T');
     setText('score-ct', s.ct || 0);
     setText('score-t', s.t || 0);
     const target = targetFor(s.format || 'BO3');
@@ -906,9 +930,11 @@
     const mapsEl = $('#series-maps');
     if (mapsEl) {
       const maps = s.maps || [];
+      const labelCt = s.team_ct_name || 'CT';
+      const labelT = s.team_t_name || 'T';
       mapsEl.innerHTML = maps.length
         ? '<span class="field-label">Сыгранные карты:</span>' + maps.map((m, i) =>
-            '<span class="map-result ' + (m === 'ct' ? 'ct' : 't') + '">Карта ' + (i + 1) + ': ' + (m === 'ct' ? 'CT' : 'T') + '</span>'
+            '<span class="map-result ' + (m === 'ct' ? 'ct' : 't') + '">Карта ' + (i + 1) + ': ' + (m === 'ct' ? labelCt : labelT) + '</span>'
           ).join('')
         : '';
     }
@@ -918,7 +944,8 @@
     if (hint) {
       let msg = '';
       if (winner) {
-        msg = (winner === 'ct' ? 'CT' : 'T') + ' побеждает в серии! Матч остановлен — игроки в наблюдателях.';
+        const winnerName = winner === 'ct' ? (s.team_ct_name || 'CT') : (s.team_t_name || 'T');
+        msg = winnerName + ' побеждает в серии! Матч остановлен — игроки в наблюдателях.';
       }
       hint.textContent = msg;
     }
@@ -994,11 +1021,13 @@
       return;
     }
     const winner = activeWinNotice.winner === 'ct' ? 'ct' : 't';
-    const winnerLabel = winner === 'ct' ? 'CT' : 'T';
+    const labelCt = activeWinNotice.team_ct_name || 'CT';
+    const labelT = activeWinNotice.team_t_name || 'T';
+    const winnerLabel = winner === 'ct' ? labelCt : labelT;
     const winnerEl = $('#win-notice-winner');
     if (winnerEl) {
       winnerEl.innerHTML = 'Побеждает команда ' +
-        '<span class="team-pill ' + winner + '">' + winnerLabel + '</span>';
+        '<span class="team-pill ' + winner + '">' + esc(winnerLabel) + '</span>';
     }
     setText('win-notice-score', (activeWinNotice.ct || 0) + ' : ' + (activeWinNotice.t || 0));
     const meta = [activeWinNotice.name || '', activeWinNotice.format || ''].filter(Boolean).join(' · ');
@@ -1007,7 +1036,7 @@
     if (mapsEl) {
       mapsEl.innerHTML = (activeWinNotice.maps || []).map((m, i) =>
         '<span class="map-result ' + (m === 'ct' ? 'ct' : 't') + '">Карта ' + (i + 1) + ': ' +
-        (m === 'ct' ? 'CT' : 'T') + '</span>'
+        esc(m === 'ct' ? labelCt : labelT) + '</span>'
       ).join('');
     }
     modal.hidden = false;

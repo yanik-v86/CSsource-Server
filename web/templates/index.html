@@ -121,6 +121,9 @@
       вводит в чат <code>!login &lt;пароль&gt;</code> — сервер сам установит его имя и переведёт
       в нужную команду. Для входа без ввода пароля игрок может добавить в клиентский
       <code>cstrike/cfg/autoexec.cfg</code> строку <code>setinfo kiberone_pw "пароль"</code>.
+      При старте нового матча лиги аккаунты игроков, которых нет в составах обеих команд,
+      отключаются автоматически; игрок, указанный в обеих командах, остаётся активным.
+      Отключить или включить игрока можно вручную кнопкой в таблице.
       {% if auth_plugin %}
         <span class="badge ok">плагин входа подключён</span>
       {% else %}
@@ -382,13 +385,13 @@
 
     <div class="scoreboard">
       <div class="team ct">
-        <span class="team-name">CT</span>
+        <span class="team-name" id="series-name-ct">{{ series.team_ct_name or 'CT' }}</span>
         <span class="team-score" id="score-ct">{{ series.ct }}</span>
         <button class="btn small" data-series-add="ct">+ карта</button>
       </div>
       <div class="vs">VS<span class="target" id="series-target">до {{ series_target }}</span></div>
       <div class="team t">
-        <span class="team-name">T</span>
+        <span class="team-name" id="series-name-t">{{ series.team_t_name or 'T' }}</span>
         <span class="team-score" id="score-t">{{ series.t }}</span>
         <button class="btn small" data-series-add="t">+ карта</button>
       </div>
@@ -549,7 +552,7 @@
     <div class="win-notice-winner" id="win-notice-winner">
       {% if notification %}
         Побеждает команда
-        <span class="team-pill {{ notification.winner }}">{{ 'CT' if notification.winner == 'ct' else 'T' }}</span>
+        <span class="team-pill {{ notification.winner }}">{{ (notification.team_ct_name or 'CT') if notification.winner == 'ct' else (notification.team_t_name or 'T') }}</span>
       {% endif %}
     </div>
     <div class="win-notice-score" id="win-notice-score">
