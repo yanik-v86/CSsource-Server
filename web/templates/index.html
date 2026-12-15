@@ -172,6 +172,23 @@
     <div class="table-wrap">
       <table class="players-table" id="registry-table"></table>
     </div>
+    <p class="muted" style="margin-top:10px;margin-bottom:0;">Двойной клик по строке игрока — быстро изменить его пароль.</p>
+  </div>
+
+  <div class="modal-backdrop" id="reg-edit-modal" hidden>
+    <form class="modal-card" id="reg-edit-form">
+      <div class="card-head"><h3>Изменить пароль</h3></div>
+      <p class="muted" id="reg-edit-title">Игрок</p>
+      <label class="field">
+        <span class="field-label">Новый пароль</span>
+        <input type="text" id="reg-edit-password" maxlength="64" autocomplete="off" placeholder="Пусто — сгенерировать новый">
+        <span class="field-help">3–64 символа без пробелов. Оставьте пустым — сгенерируем автоматически.</span>
+      </label>
+      <div class="form-foot">
+        <button class="btn primary" type="submit">Сохранить пароль</button>
+        <button class="btn ghost" type="button" id="reg-edit-cancel">Отмена</button>
+      </div>
+    </form>
   </div>
 </section>
 
@@ -293,7 +310,7 @@
       </label>
       <label class="field">
         <span class="field-label">Текст MOTD-экрана</span>
-        <textarea id="welcome-motd" rows="4" maxlength="2000"
+        <textarea id="welcome-motd" rows="14" maxlength="2000"
                   placeholder="Добро пожаловать на турнирный сервер!">{{ welcome.motd }}</textarea>
       </label>
       <div class="form-foot">
@@ -386,6 +403,28 @@
     <div class="form-foot">
       <button class="btn ghost" id="series-reset">Сбросить серию</button>
       <span class="muted" id="series-hint"></span>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><h3>Боты в матче</h3><span class="badge" id="bots-badge">{% if series.bots_enabled and series.bots_per_team %}вкл{% else %}выкл{% endif %}</span></div>
+    <p class="muted">Опционально: добавить ботов в каждую команду для тренировки или теста. Количество задаётся отдельно для CT и T (одинаковое).</p>
+    <div class="grid grid-2">
+      <label class="field switch-field">
+        <span class="field-label">Включить ботов</span>
+        <span class="switch">
+          <input type="checkbox" id="bots-enabled" {% if series.bots_enabled %}checked{% endif %}>
+          <span class="slider"></span>
+        </span>
+      </label>
+      <label class="field">
+        <span class="field-label">Ботов в команде</span>
+        <input type="number" id="bots-per-team" min="0" max="5" step="1" value="{{ series.bots_per_team }}">
+      </label>
+    </div>
+    <div class="form-foot">
+      <button class="btn primary" id="bots-apply" type="button">Применить ботов</button>
+      <span class="muted" id="bots-hint">{% if series.bots_enabled and series.bots_per_team %}Включены: по {{ series.bots_per_team }} ботов в каждой команде.{% else %}Выключено — боты на сервере не используются.{% endif %}</span>
     </div>
   </div>
 </section>

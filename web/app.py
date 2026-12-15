@@ -127,7 +127,20 @@ WELCOME_DEFAULT = {
     'message': 'Добро пожаловать, {name}! Желаем удачной игры.',
     'motd_enabled': True,
     'motd': 'Добро пожаловать на турнирный сервер KIBERONE.\n'
-            'Выберите команду и дождитесь начала раунда.',
+            'Чтобы войти в свою команду, нажмите Y — откроется чат — и введите: !login <пароль>\n'
+            'Пароль выдаёт организатор. После входа сервер сам выдаст ваше имя и переведёт в команду.\n'
+            'Затем дождитесь начала раунда.\n'
+            '\n'
+            'Основные клавиши:\n'
+            'WASD — движение, мышь — обзор\n'
+            'ЛКМ — стрелять, ПКМ — альтернативное действие\n'
+            'B — меню покупки (в зоне закупки)\n'
+            'Tab — таблица счёта и статистика\n'
+            'E — использовать / заложить или обезвредить бомбу\n'
+            'R — перезарядить, G — выбросить оружие\n'
+            '1–5 — выбор оружия, Q — последнее оружие\n'
+            'Ctrl — присесть, Shift — идти медленно, Пробел — прыжок\n'
+            'Y — общий чат, U — чат команды, F — фонарик',
 }
 
 _welcome_lock = threading.Lock()
@@ -588,8 +601,11 @@ SERIES_DEFAULT = {
     # счёт текущей карты (победы в раундах), обновляется по логам CS:S
     'round_ct': 0, 'round_t': 0, 'map': '', 'last_map_winner': '',
     'round_winlimit': 0, 'round_maxrounds': 0,
+    # опциональные боты в турнирном матче
+    'bots_enabled': False, 'bots_per_team': 1,
 }
 FORMAT_TARGET = {'BO1': 1, 'BO3': 2, 'BO5': 3, 'BO7': 4}
+BOTS_MAX_PER_TEAM = 5
 _series_lock = threading.Lock()
 # Отложенная смена карты, если сервер не завершил её сам (например, при
 # тестировании без игроков в одной из команд движок не начисляет очки).
@@ -626,6 +642,11 @@ def load_series():
     data['name'] = str(data.get('name') or '')
     data['map'] = str(data.get('map') or '')
     data['last_map_winner'] = str(data.get('last_map_winner') or '')
+    data['bots_enabled'] = str(data.get('bots_enabled')).lower() in ('1', 'true', 'on', 'yes')
+    try:
+        data['bots_per_team'] = max(0, min(BOTS_MAX_PER_TEAM, int(data.get('bots_per_team') or 0)))
+    except (TypeError, ValueError):
+        data['bots_per_team'] = 1
     return data
 
 
@@ -711,6 +732,23 @@ def _apply_round_win(event):
     return bool(ended)
 
 
+def _apply_bots(enabled, per_team):
+    """Добавить/убрать ботов через RCON: по N ботов в CT и T."""
+    try:
+        per_team = max(0, min(BOTS_MAX_PER_TEAM, int(per_team)))
+    except (TypeError, ValueError):
+        per_team = 0
+    if not enabled or per_team <= 0:
+        return get_rcon().send_combined(['bot_kick', 'bot_quota 0', 'bot_join_after_player 1'])
+    # bot_join_after_player 0 — боты остаются на сервере, даже если игроков нет.
+    # Команды чередуем CT/T, чтобы не срабатывал лимит разницы команд.
+    commands = ['bot_kick', 'bot_quota 0', 'bot_join_after_player 0']
+    for _ in range(per_team):
+        commands.append('bot_add_ct')
+        commands.append('bot_add_t')
+    return get_rcon().send_combined(commands)
+
+
 def _handle_map_load(map_name):
     if not map_name:
         return
@@ -724,6 +762,11 @@ def _handle_map_load(map_name):
         save_series(data)
         payload = dict(data)
     _emit_series(payload)
+    if payload.get('bots_enabled') and payload.get('bots_per_team'):
+        try:
+            _apply_bots(True, payload['bots_per_team'])
+        except Exception:
+            pass
 
 
 def _maybe_finish_map():
@@ -1029,6 +1072,47 @@ def api_registry_add():
     })
 
 
+@app.route('/api/registry/password', methods=['POST'])
+@login_required
+def api_registry_password():
+    payload = request.get_json(silent=True) or request.form
+    entry_id = str(payload.get('id') or '').strip()
+    if not entry_id:
+        return jsonify({'ok': False, 'error': 'Не указан id игрока'}), 400
+
+    raw_password = str(payload.get('password') or '').strip()
+    generated = not raw_password
+    if raw_password:
+        password = _clean_password(raw_password)
+        if not password:
+            return jsonify({'ok': False, 'error': 'Пароль: 3–64 символа без пробелов'}), 400
+    else:
+        password = ''
+
+    with _registry_lock:
+        players = load_registry()
+        target = next((p for p in players if p['id'] == entry_id), None)
+        if target is None:
+            return jsonify({'ok': False, 'error': 'Игрок не найден'}), 404
+        if generated:
+            for _ in range(50):
+                password = _gen_password()
+                if not any(p['password'] == password for p in players):
+                    break
+        elif any(p['id'] != entry_id and p['password'] == password for p in players):
+            return jsonify({'ok': False, 'error': 'Такой пароль уже занят'}), 400
+        target['password'] = password
+        save_registry(players)
+
+    _reload_auth_plugin()
+    return jsonify({
+        'ok': True,
+        'player': target,
+        'players': players,
+        'auth_plugin': auth_plugin_available(),
+    })
+
+
 @app.route('/api/registry/delete', methods=['POST'])
 @login_required
 def api_registry_delete():
@@ -1179,6 +1263,31 @@ def api_series():
                 data.setdefault('maps', []).append(side)
         save_series(data)
     return jsonify(data)
+
+
+@app.route('/api/series/bots', methods=['POST'])
+@login_required
+def api_series_bots():
+    payload = request.get_json(silent=True) or {}
+    enabled = str(payload.get('enabled')).lower() in ('1', 'true', 'on', 'yes')
+    try:
+        per_team = int(payload.get('per_team', 0))
+    except (TypeError, ValueError):
+        per_team = 0
+    per_team = max(0, min(BOTS_MAX_PER_TEAM, per_team))
+    if enabled and per_team <= 0:
+        return jsonify({'ok': False, 'error': 'Укажите количество ботов в команде (1–5)'}), 400
+    with _series_lock:
+        data = load_series()
+        data['bots_enabled'] = enabled
+        data['bots_per_team'] = per_team
+        save_series(data)
+        series = dict(data)
+    result = _apply_bots(enabled, per_team)
+    if isinstance(result, str) and result.startswith('Ошибка'):
+        return jsonify({'ok': False, 'error': result}), 502
+    _emit_series(series)
+    return jsonify({'ok': True, 'series': series, 'result': result[:1000]})
 
 
 # ---------------------------------------------------------------------------

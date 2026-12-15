@@ -338,13 +338,14 @@
       const team = p.team || 'spec';
       const teamClass = team === 'ct' ? 'ct' : (team === 't' ? 't' : 'none');
       const teamLabel = team === 'ct' ? 'CT' : (team === 't' ? 'T' : 'SPEC');
-      return '<tr>' +
+      return '<tr data-reg-id="' + esc(p.id) + '">' +
         '<td class="pname">' + esc(p.name) + '</td>' +
         '<td class="mono">' + esc(p.password) + '</td>' +
         '<td><span class="team-pill ' + teamClass + '">' + teamLabel + '</span></td>' +
         '<td class="mono">' + esc(p.steamid || '* — любой') + '</td>' +
         '<td><div class="row-actions">' +
           '<button class="btn small ghost" data-reg-copy="' + esc(p.password) + '">Копировать</button>' +
+          '<button class="btn small" data-reg-password="' + esc(p.id) + '">Сменить пароль</button>' +
           '<button class="btn small danger" data-reg-delete="' + esc(p.id) + '">Удалить</button>' +
         '</div></td>' +
       '</tr>';
@@ -394,6 +395,61 @@
       renderRegistry(data.players, data.auth_plugin);
       registryForm.reset();
       toast('Игрок зарегистрирован: ' + data.player.name + ' · пароль ' + data.player.password, 'ok', 6000);
+    } catch (e) {
+      toast('Ошибка: ' + e.message, 'err');
+    }
+  });
+
+  // ---------- registry edit modal ----------
+  let regEditId = null;
+  const regEditModal = $('#reg-edit-modal');
+  const regEditForm = $('#reg-edit-form');
+  const regEditPassword = $('#reg-edit-password');
+
+  function closeRegEdit() {
+    if (regEditModal) regEditModal.hidden = true;
+    regEditId = null;
+  }
+
+  function openRegEdit(id) {
+    const player = registryPlayers.find(x => x.id === id);
+    if (!player || !regEditModal) return;
+    regEditId = id;
+    setText('reg-edit-title', 'Игрок: ' + player.name);
+    if (regEditPassword) regEditPassword.value = '';
+    regEditModal.hidden = false;
+    if (regEditPassword) regEditPassword.focus();
+  }
+
+  const registryTable = $('#registry-table');
+  if (registryTable) registryTable.addEventListener('dblclick', (ev) => {
+    if (ev.target.closest('button, input, select, a')) return;
+    const row = ev.target.closest('tr[data-reg-id]');
+    if (row) openRegEdit(row.dataset.regId);
+  });
+
+  const regEditCancel = $('#reg-edit-cancel');
+  if (regEditCancel) regEditCancel.addEventListener('click', closeRegEdit);
+  if (regEditModal) regEditModal.addEventListener('mousedown', (ev) => {
+    if (ev.target === regEditModal) closeRegEdit();
+  });
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape' && regEditModal && !regEditModal.hidden) closeRegEdit();
+  });
+
+  if (regEditForm) regEditForm.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    if (!regEditId) return;
+    const player = registryPlayers.find(x => x.id === regEditId);
+    const password = regEditPassword ? regEditPassword.value.trim() : '';
+    try {
+      const data = await api('/api/registry/password', {
+        method: 'POST',
+        body: { id: regEditId, password },
+      });
+      closeRegEdit();
+      renderRegistry(data.players, data.auth_plugin);
+      toast('Пароль игрока ' + (player ? player.name : '') + ' изменён: ' + data.player.password, 'ok', 6000);
     } catch (e) {
       toast('Ошибка: ' + e.message, 'err');
     }
@@ -719,6 +775,12 @@
       return;
     }
 
+    const regPass = ev.target.closest('[data-reg-password]');
+    if (regPass) {
+      openRegEdit(regPass.dataset.regPassword);
+      return;
+    }
+
     const regDel = ev.target.closest('[data-reg-delete]');
     if (regDel) {
       const id = regDel.dataset.regDelete;
@@ -803,6 +865,21 @@
       else if (t >= target) msg = 'T побеждает в серии!';
       hint.textContent = msg;
     }
+
+    const botsEnabled = $('#bots-enabled');
+    const botsPerTeam = $('#bots-per-team');
+    const botsOn = !!(s.bots_enabled && (s.bots_per_team || 0) > 0);
+    if (botsEnabled) botsEnabled.checked = !!s.bots_enabled;
+    if (botsPerTeam && document.activeElement !== botsPerTeam) {
+      botsPerTeam.value = s.bots_per_team == null ? 1 : s.bots_per_team;
+    }
+    setText('bots-badge', botsOn ? 'вкл' : 'выкл');
+    const botsHint = $('#bots-hint');
+    if (botsHint) {
+      botsHint.textContent = botsOn
+        ? 'Включены: по ' + s.bots_per_team + ' ботов в каждой команде.'
+        : 'Выключено — боты на сервере не используются.';
+    }
   }
 
   async function saveSeries(patch) {
@@ -823,6 +900,25 @@
   if (seriesReset) seriesReset.addEventListener('click', () => {
     if (!confirm('Сбросить счёт серии?')) return;
     saveSeries({ reset: true });
+  });
+  const botsApply = $('#bots-apply');
+  if (botsApply) botsApply.addEventListener('click', async () => {
+    const enabledEl = $('#bots-enabled');
+    const perEl = $('#bots-per-team');
+    const enabled = !!(enabledEl && enabledEl.checked);
+    let per = parseInt(perEl ? perEl.value : '0', 10);
+    if (isNaN(per)) per = 0;
+    per = Math.max(0, Math.min(5, per));
+    if (perEl) perEl.value = per;
+    if (enabled && per < 1) {
+      toast('Укажите количество ботов в команде (1–5)', 'err');
+      return;
+    }
+    try {
+      const data = await api('/api/series/bots', { method: 'POST', body: { enabled, per_team: per } });
+      if (data.series) renderSeries(data.series);
+      toast(enabled && per > 0 ? ('Боты добавлены: по ' + per + ' в CT и T') : 'Боты выключены', 'ok');
+    } catch (e) { toast('Ошибка: ' + e.message, 'err'); }
   });
 
   // initial settings load for visible tab

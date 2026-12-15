@@ -23,6 +23,8 @@ int g_EntryCount = 0;
 bool g_Authed[MAXPLAYERS + 1];
 char g_AuthedName[MAXPLAYERS + 1][64];
 char g_AuthedTeam[MAXPLAYERS + 1][8];
+bool g_ForceName[MAXPLAYERS + 1];
+float g_LastForceName[MAXPLAYERS + 1];
 
 ConVar g_CvarRequire;
 ConVar g_CvarHint;
@@ -105,10 +107,32 @@ void ResetClient(int client)
     g_Authed[client] = false;
     g_AuthedName[client][0] = '\0';
     g_AuthedTeam[client][0] = '\0';
+    g_ForceName[client] = false;
+    g_LastForceName[client] = 0.0;
+}
+
+void ApplyIdentity(int client)
+{
+    if (client < 1 || client > MaxClients || !g_Authed[client])
+    {
+        return;
+    }
+
+    g_ForceName[client] = true;
+    g_LastForceName[client] = GetGameTime();
+    SetClientName(client, g_AuthedName[client]);
+    g_ForceName[client] = false;
 }
 
 public void OnClientPutInServer(int client)
 {
+    // На смене карты SourceMod заново вызывает PutInServer для уже
+    // подключённых игроков. Авторизацию сохраняем и заново применяем имя/команду.
+    if (g_Authed[client])
+    {
+        CreateTimer(0.25, Timer_ApplyIdentity, GetClientUserId(client), TIMER_FLAG_NO_MAPCHANGE);
+        return;
+    }
     ResetClient(client);
 }
 
@@ -139,13 +163,25 @@ public void OnClientSettingsChanged(int client)
         return;
     }
 
+    if (g_ForceName[client])
+    {
+        return;
+    }
+
     if (g_Authed[client])
     {
         char currentName[MAX_NAME_LENGTH];
         GetClientName(client, currentName, sizeof(currentName));
         if (!StrEqual(currentName, g_AuthedName[client], true))
         {
-            SetClientName(client, g_AuthedName[client]);
+            // SetClientName сам вызывает OnClientSettingsChanged: без защиты
+            // и паузы получается бесконечная рекурсия и переполнение стека.
+            float now = GetGameTime();
+            if (now - g_LastForceName[client] < 0.5)
+            {
+                return;
+            }
+            ApplyIdentity(client);
         }
         return;
     }
@@ -344,7 +380,7 @@ Action Timer_ApplyIdentity(Handle timer, int userid)
         return Plugin_Stop;
     }
 
-    SetClientName(client, g_AuthedName[client]);
+    ApplyIdentity(client);
 
     int team = 1;
     if (StrEqual(g_AuthedTeam[client], "ct", false))
