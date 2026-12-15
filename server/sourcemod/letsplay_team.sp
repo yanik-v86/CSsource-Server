@@ -5,8 +5,8 @@
 
 public Plugin myinfo =
 {
-    name = "KIBERone Team Manager",
-    author = "KIBERone",
+    name = "LETSPLAY Team Manager",
+    author = "LETSPLAY",
     description = "Force a player's team from the admin panel",
     version = "1.0.0",
     url = ""
@@ -23,7 +23,7 @@ public Action Command_KTeam(int client, int args)
 {
     if (args < 2)
     {
-        ReplyToCommand(client, "[KIBERone] usage: sm_kteam <#userid|name> <ct|t|spec>");
+        ReplyToCommand(client, "[LETSPLAY] usage: sm_kteam <#userid|name> <ct|t|spec>");
         return Plugin_Handled;
     }
 
@@ -47,7 +47,7 @@ public Action Command_KTeam(int client, int args)
     }
     else
     {
-        ReplyToCommand(client, "[KIBERone] team must be ct, t or spec");
+        ReplyToCommand(client, "[LETSPLAY] team must be ct, t or spec");
         return Plugin_Handled;
     }
 
@@ -83,6 +83,6 @@ public Action Command_KTeam(int client, int args)
         ChangeClientTeam(target, team);
     }
 
-    ReplyToCommand(client, "[KIBERone] team changed: %s", targetName);
+    ReplyToCommand(client, "[LETSPLAY] team changed: %s", targetName);
     return Plugin_Handled;
 }

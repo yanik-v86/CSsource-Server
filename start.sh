@@ -1,6 +1,6 @@
 #!/bin/bash
 cd "$(dirname "$0")"
-echo "=== Запуск контейнера CS:S KIBERone ==="
+echo "=== Запуск контейнера CS:S LETSPLAY ==="
 docker compose up -d --build
 echo ""
 echo "=============================================="

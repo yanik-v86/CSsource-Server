@@ -1,7 +1,7 @@
 services:
   css-server:
     build: .
-    container_name: css-kiberone
+    container_name: css-letsplay
     restart: unless-stopped
     network_mode: host
     environment:

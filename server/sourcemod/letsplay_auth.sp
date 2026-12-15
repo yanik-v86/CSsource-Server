@@ -5,8 +5,8 @@
 #include <sdktools>
 #include <cstrike>
 
-#define AUTH_CONFIG_FILE "configs/kiberone_auth.txt"
-#define AUTH_INFO_KEY "kiberone_pw"
+#define AUTH_CONFIG_FILE "configs/letsplay_auth.txt"
+#define AUTH_INFO_KEY "letsplay_pw"
 #define MAX_AUTH_ENTRIES 512
 
 enum struct AuthEntry
@@ -43,8 +43,8 @@ Handle g_BuyRestoreTimer = null;
 
 public Plugin myinfo =
 {
-    name = "KIBERone Player Auth",
-    author = "KIBERone",
+    name = "LETSPLAY Player Auth",
+    author = "LETSPLAY",
     description = "Логин игроков по уникальному паролю: выдаёт имя и команду",
     version = "1.0.0",
     url = ""
@@ -61,19 +61,19 @@ public void OnPluginStart()
     RegAdminCmd("sm_matchresume", Command_MatchResume, ADMFLAG_RCON,
         "sm_matchresume — снять блокировку матча и вернуть авторизованных игроков в команды");
 
-    g_CvarRequire = CreateConVar("kiberone_auth_require", "0",
+    g_CvarRequire = CreateConVar("letsplay_auth_require", "0",
         "1 — держать игроков без логина в наблюдателях до ввода пароля",
         FCVAR_NONE, true, 0.0, true, 1.0);
-    g_CvarHint = CreateConVar("kiberone_auth_hint", "1",
+    g_CvarHint = CreateConVar("letsplay_auth_hint", "1",
         "1 — показывать игроку подсказку про !login при входе",
         FCVAR_NONE, true, 0.0, true, 1.0);
-    g_CvarBuyGrace = CreateConVar("kiberone_auth_buy_grace", "30",
+    g_CvarBuyGrace = CreateConVar("letsplay_auth_buy_grace", "30",
         "Сколько секунд закупки гарантировать игроку после входа в команду (0 — выключить)",
         FCVAR_NONE, true, 0.0, true, 120.0);
     g_BuyTimeCvar = FindConVar("mp_buytime");
     g_ChatTimeCvar = FindConVar("mp_chattime");
 
-    AutoExecConfig(true, "kiberone_auth");
+    AutoExecConfig(true, "letsplay_auth");
 
     HookEvent("player_team", Event_PlayerTeam, EventHookMode_Post);
     HookEvent("round_start", Event_RoundReset, EventHookMode_PostNoCopy);
@@ -211,7 +211,7 @@ public void OnClientSettingsChanged(int client)
         return;
     }
 
-    // Игрок мог выполнить setinfo kiberone_pw "..." уже после подключения.
+    // Игрок мог выполнить setinfo letsplay_pw "..." уже после подключения.
     TryAutoLogin(client);
 }
 
@@ -281,7 +281,7 @@ public Action OnClientSayCommand(int client, const char[] command, const char[] 
 
     if (password[0] == '\0')
     {
-        ReplyToCommand(client, "[KIBERONE] Использование: !login <ваш пароль>");
+        ReplyToCommand(client, "[LETSPLAY] Использование: !login <ваш пароль>");
         return Plugin_Stop; // не показываем пароль/команду в общем чате
     }
 
@@ -293,13 +293,13 @@ public Action Command_Login(int client, int args)
 {
     if (client == 0)
     {
-        ReplyToCommand(client, "[KIBERONE] Команда доступна только игрокам");
+        ReplyToCommand(client, "[LETSPLAY] Команда доступна только игрокам");
         return Plugin_Handled;
     }
 
     if (args < 1)
     {
-        ReplyToCommand(client, "[KIBERONE] Использование: sm_login <пароль> (или в чате: !login <пароль>)");
+        ReplyToCommand(client, "[LETSPLAY] Использование: sm_login <пароль> (или в чате: !login <пароль>)");
         return Plugin_Handled;
     }
 
@@ -314,7 +314,7 @@ public Action Command_Reload(int client, int args)
 {
     int count = LoadEntries();
     RevokeDisabledClients();
-    ReplyToCommand(client, "[KIBERONE] Загружено игроков: %d", count);
+    ReplyToCommand(client, "[LETSPLAY] Загружено игроков: %d", count);
     return Plugin_Handled;
 }
 
@@ -347,7 +347,7 @@ void RevokeDisabledClients()
         g_AuthedPassword[i][0] = '\0';
         g_ForceName[i] = false;
 
-        PrintToChat(i, "[KIBERONE] Ваш аккаунт отключён или заменён новым составом матча.");
+        PrintToChat(i, "[LETSPLAY] Ваш аккаунт отключён или заменён новым составом матча.");
         if (GetClientTeam(i) != 1)
         {
             ChangeClientTeam(i, 1);
@@ -395,7 +395,7 @@ void AttemptAuth(int client, const char[] password)
 
     if (found == -1)
     {
-        PrintToChat(client, "[KIBERONE] Неверный пароль. Проверьте данные или обратитесь к администратору.");
+        PrintToChat(client, "[LETSPLAY] Неверный пароль. Проверьте данные или обратитесь к администратору.");
         LogMessage("Auth failed: client %L tried unknown password", client);
         return;
     }
@@ -404,7 +404,7 @@ void AttemptAuth(int client, const char[] password)
     {
         if (!SteamIdMatches(client, g_Entries[found].steamid))
         {
-            PrintToChat(client, "[KIBERONE] Этот пароль привязан к другому SteamID.");
+            PrintToChat(client, "[LETSPLAY] Этот пароль привязан к другому SteamID.");
             LogMessage("Auth failed: client %L SteamID mismatch for player %s", client, g_Entries[found].name);
             return;
         }
@@ -431,7 +431,7 @@ void AttemptAuth(int client, const char[] password)
         strcopy(teamLabel, sizeof(teamLabel), "SPEC");
     }
 
-    PrintToChat(client, "[KIBERONE] Вход выполнен: %s · команда %s", g_Entries[found].name, teamLabel);
+    PrintToChat(client, "[LETSPLAY] Вход выполнен: %s · команда %s", g_Entries[found].name, teamLabel);
 
     CreateTimer(0.25, Timer_ApplyIdentity, GetClientUserId(client), TIMER_FLAG_NO_MAPCHANGE);
 }
@@ -515,7 +515,7 @@ void ApplyMatchEndedState(bool announce)
 
     if (announce && !wasEnded)
     {
-        PrintToChatAll("[KIBERONE] Матч завершён. Игроки переведены в наблюдатели.");
+        PrintToChatAll("[LETSPLAY] Матч завершён. Игроки переведены в наблюдатели.");
     }
 }
 
@@ -536,7 +536,7 @@ void ResumeMatchState()
 public Action Command_MatchEnd(int client, int args)
 {
     ApplyMatchEndedState(true);
-    ReplyToCommand(client, "[KIBERONE] Матч остановлен: игроки в наблюдателях, боты убраны.");
+    ReplyToCommand(client, "[LETSPLAY] Матч остановлен: игроки в наблюдателях, боты убраны.");
     return Plugin_Handled;
 }
 
@@ -544,13 +544,13 @@ public Action Command_MatchResume(int client, int args)
 {
     if (!g_MatchEnded)
     {
-        ReplyToCommand(client, "[KIBERONE] Матч не остановлен.");
+        ReplyToCommand(client, "[LETSPLAY] Матч не остановлен.");
         return Plugin_Handled;
     }
 
     ResumeMatchState();
-    PrintToChatAll("[KIBERONE] Матч возобновлён.");
-    ReplyToCommand(client, "[KIBERONE] Блокировка матча снята.");
+    PrintToChatAll("[LETSPLAY] Матч возобновлён.");
+    ReplyToCommand(client, "[LETSPLAY] Блокировка матча снята.");
     return Plugin_Handled;
 }
 
@@ -693,7 +693,7 @@ Action Timer_AuthHint(Handle timer, int userid)
         return Plugin_Stop;
     }
 
-    PrintToChat(client, "[KIBERONE] Введите в чат: !login <ваш пароль> — сервер выдаст ваше имя и команду.");
+    PrintToChat(client, "[LETSPLAY] Введите в чат: !login <ваш пароль> — сервер выдаст ваше имя и команду.");
     return Plugin_Stop;
 }
 
@@ -714,7 +714,7 @@ Action Timer_ForceSpec(Handle timer, int userid)
     {
         ChangeClientTeam(client, 1);
     }
-    PrintToChat(client, "[KIBERONE] Сначала войдите: !login <ваш пароль>");
+    PrintToChat(client, "[LETSPLAY] Сначала войдите: !login <ваш пароль>");
     return Plugin_Stop;
 }
 

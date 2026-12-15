@@ -17,7 +17,7 @@ fi
 if [ ! -f "$CFG_DIR/server.cfg" ]; then
   cat > "$CFG_DIR/server.cfg" <<'EOF'
 // Counter-Strike: Source — базовый конфиг сервера
-hostname "KIBERONE · CS:S LAN"
+hostname "LETSPLAY · CS:S LAN"
 rcon_password "change-me-rcon"
 sv_lan 1
 sv_password ""
@@ -80,13 +80,13 @@ touch "$CFG_DIR/banned_user.cfg" "$CFG_DIR/banned_ip.cfg"
 # MOTD-экран приветствия (создаётся панелью/примонтирован из репозитория)
 if [ ! -f "$CSS_DIR/cstrike/motd.txt" ]; then
   printf '%s\n' \
-    'Добро пожаловать на турнирный сервер KIBERONE.' \
+    'Добро пожаловать на турнирный сервер LETSPLAY.' \
     'Выберите команду и дождитесь начала раунда.' \
     > "$CSS_DIR/cstrike/motd.txt"
 fi
 if [ ! -f "$CSS_DIR/cstrike/motd_text.txt" ]; then
   printf '%s\n' \
-    'Добро пожаловать на турнирный сервер KIBERONE.' \
+    'Добро пожаловать на турнирный сервер LETSPLAY.' \
     'Выберите команду и дождитесь начала раунда.' \
     > "$CSS_DIR/cstrike/motd_text.txt"
 fi

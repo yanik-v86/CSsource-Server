@@ -1,5 +1,5 @@
 /* ============================================================
-   KIBERONE CS:S — Admin Panel client
+   LETSPLAY CS:S — Admin Panel client
    ============================================================ */
 (function () {
   'use strict';

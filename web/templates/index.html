@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Панель · KIBERONE CS:S{% endblock %}
+{% block title %}Панель · LETSPLAY CS:S{% endblock %}
 
 {% macro setting_input(item) %}
   {% if item.type == 'bool' %}
@@ -120,7 +120,7 @@
       Зарегистрируйте игрока заранее: имя, уникальный пароль и команду. При входе на сервер он
       вводит в чат <code>!login &lt;пароль&gt;</code> — сервер сам установит его имя и переведёт
       в нужную команду. Для входа без ввода пароля игрок может добавить в клиентский
-      <code>cstrike/cfg/autoexec.cfg</code> строку <code>setinfo kiberone_pw "пароль"</code>.
+      <code>cstrike/cfg/autoexec.cfg</code> строку <code>setinfo letsplay_pw "пароль"</code>.
       При старте нового матча лиги аккаунты игроков, которых нет в составах обеих команд,
       отключаются автоматически; игрок, указанный в обеих командах, остаётся активным.
       Отключить или включить игрока можно вручную кнопкой в таблице.
@@ -139,7 +139,7 @@
           <code>!login &lt;пароль&gt;</code>. Выключено — можно заходить в команды без входа.
         </div>
       </div>
-      <label class="switch" title="kiberone_auth_require">
+      <label class="switch" title="letsplay_auth_require">
         <input type="checkbox" id="reg-require">
         <span class="slider"></span>
       </label>
