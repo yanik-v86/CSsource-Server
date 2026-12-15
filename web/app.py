@@ -603,13 +603,45 @@ SERIES_DEFAULT = {
     'round_winlimit': 0, 'round_maxrounds': 0,
     # опциональные боты в турнирном матче
     'bots_enabled': False, 'bots_per_team': 1,
+    # вычисляемые поля: серия завершена, победитель серии ('ct' / 't')
+    'finished': False, 'winner': '',
 }
 FORMAT_TARGET = {'BO1': 1, 'BO3': 2, 'BO5': 3, 'BO7': 4}
 BOTS_MAX_PER_TEAM = 5
 _series_lock = threading.Lock()
+_match_lock = threading.Lock()
+_match_state = {'ended': None}
+_match_force = {'ts': 0.0}
 # Отложенная смена карты, если сервер не завершил её сам (например, при
 # тестировании без игроков в одной из команд движок не начисляет очки).
 _pending_map_end = {}
+
+
+def series_winner(data):
+    """Победитель серии по формату (кто первым взял нужное число карт)."""
+    target = FORMAT_TARGET.get(data.get('format'), 2)
+    wins = {'ct': 0, 't': 0}
+    for side in data.get('maps') or []:
+        if side in wins:
+            wins[side] += 1
+            if wins[side] >= target:
+                return side
+    try:
+        ct = max(0, int(data.get('ct') or 0))
+        t = max(0, int(data.get('t') or 0))
+    except (TypeError, ValueError):
+        ct = t = 0
+    if ct >= target and t >= target:
+        return 'ct' if ct >= t else 't'
+    if ct >= target:
+        return 'ct'
+    if t >= target:
+        return 't'
+    return ''
+
+
+def series_is_finished(data):
+    return bool(series_winner(data))
 
 
 def _series_path():
@@ -647,6 +679,9 @@ def load_series():
         data['bots_per_team'] = max(0, min(BOTS_MAX_PER_TEAM, int(data.get('bots_per_team') or 0)))
     except (TypeError, ValueError):
         data['bots_per_team'] = 1
+    winner = series_winner(data)
+    data['winner'] = winner
+    data['finished'] = bool(winner)
     return data
 
 
@@ -690,15 +725,58 @@ def _emit_series(data):
         socketio.emit('series_update', data)
 
 
+def _sync_match_stop(finished, force=False):
+    """Включить/снять блокировку игры через SourceMod-плагин kiberone_auth."""
+    with _match_lock:
+        if not force and _match_state['ended'] == finished:
+            return True
+        if finished:
+            result = get_rcon().send('sm_matchend')
+        else:
+            result = get_rcon().send('sm_matchresume')
+        low = (result or '').lower()
+        if result.startswith('Ошибка') or 'unknown command' in low:
+            return False
+        _match_state['ended'] = finished
+        if not finished:
+            try:
+                data = load_series()
+                if data.get('bots_enabled') and data.get('bots_per_team'):
+                    _apply_bots(True, data['bots_per_team'])
+            except Exception:
+                pass
+        return True
+
+
+def _ensure_match_state():
+    """Поддерживать состояние игры соответствующим текущей серии."""
+    try:
+        finished = series_is_finished(load_series())
+        if finished and time.time() - _match_force['ts'] >= 15:
+            # Периодически повторяем блокировку: на случай перезагрузки
+            # SourceMod-плагина или внешней команды sm_matchresume.
+            _match_force['ts'] = time.time()
+            return _sync_match_stop(True, force=True)
+        return _sync_match_stop(finished)
+    except Exception:
+        return False
+
+
 def _apply_round_win(event):
     """Зачесть победу в раунде и, при достижении лимита, победу в карте."""
     side = event.get('side')
     if side not in ('ct', 't'):
         return False
 
+    with _series_lock:
+        if series_is_finished(load_series()):
+            return False
+
     winlimit, maxrounds, current_map = _read_round_limits()
     with _series_lock:
         data = load_series()
+        if series_is_finished(data):
+            return False
         if current_map:
             data['map'] = current_map
         data[f'round_{side}'] += 1
@@ -725,6 +803,9 @@ def _apply_round_win(event):
                 data['last_map_winner'] = winner
             data['round_ct'] = 0
             data['round_t'] = 0
+        series_w = series_winner(data)
+        data['winner'] = series_w
+        data['finished'] = bool(series_w)
         save_series(data)
         payload = dict(data)
 
@@ -762,7 +843,12 @@ def _handle_map_load(map_name):
         save_series(data)
         payload = dict(data)
     _emit_series(payload)
-    if payload.get('bots_enabled') and payload.get('bots_per_team'):
+    if series_is_finished(payload):
+        try:
+            _sync_match_stop(True, force=True)
+        except Exception:
+            pass
+    elif payload.get('bots_enabled') and payload.get('bots_per_team'):
         try:
             _apply_bots(True, payload['bots_per_team'])
         except Exception:
@@ -771,6 +857,9 @@ def _handle_map_load(map_name):
 
 def _maybe_finish_map():
     if not _pending_map_end:
+        return
+    if series_is_finished(load_series()):
+        _pending_map_end.clear()
         return
     if time.time() < float(_pending_map_end.get('due') or 0):
         return
@@ -1238,6 +1327,12 @@ def api_series():
     payload = request.get_json(silent=True) or {}
     with _series_lock:
         data = load_series()
+        was_finished = bool(data.get('finished'))
+        if payload.get('add_map') and was_finished:
+            return jsonify({
+                'ok': False,
+                'error': 'Серия уже завершена. Сбросьте серию, чтобы начать новую.',
+            }), 400
         if payload.get('format') in FORMAT_TARGET:
             data['format'] = payload['format']
         if 'name' in payload:
@@ -1261,8 +1356,25 @@ def api_series():
             if side in ('ct', 't'):
                 data[side] = int(data.get(side, 0)) + 1
                 data.setdefault('maps', []).append(side)
+        winner = series_winner(data)
+        data['winner'] = winner
+        data['finished'] = bool(winner)
         save_series(data)
-    return jsonify(data)
+        result = dict(data)
+        now_finished = bool(winner)
+
+    if now_finished:
+        _sync_match_stop(True)
+    elif was_finished:
+        _sync_match_stop(False)
+        current = result.get('map') or _current_server_map()
+        if current:
+            try:
+                get_rcon().send(f'changelevel {current}')
+            except Exception:
+                pass
+    _emit_series(result)
+    return jsonify(result)
 
 
 @app.route('/api/series/bots', methods=['POST'])
@@ -1358,18 +1470,22 @@ def log_loop():
                 elif event.get('type') == 'round_win':
                     ended = _apply_round_win(event)
                     if ended:
-                        with _series_lock:
-                            current_map = load_series().get('map') or ''
-                        if not current_map:
-                            current_map = _current_server_map()
-                        _pending_map_end.clear()
-                        _pending_map_end.update({
-                            'due': time.time() + 6,
-                            'map': current_map,
-                        })
+                        series = load_series()
+                        if series_is_finished(series):
+                            _pending_map_end.clear()
+                        else:
+                            current_map = series.get('map') or ''
+                            if not current_map:
+                                current_map = _current_server_map()
+                            _pending_map_end.clear()
+                            _pending_map_end.update({
+                                'due': time.time() + 6,
+                                'map': current_map,
+                            })
             maybe_welcome(event)
 
         _maybe_finish_map()
+        _ensure_match_state()
 
         if new_events and _clients:
             socketio.emit('events_update', events_payload())

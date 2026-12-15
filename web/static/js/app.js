@@ -819,6 +819,22 @@
     return { BO1: 1, BO3: 2, BO5: 3, BO7: 4 }[format] || 2;
   }
 
+  function seriesWinner(s) {
+    const target = targetFor(s.format || 'BO3');
+    let ct = 0, t = 0;
+    for (const m of (s.maps || [])) {
+      if (m === 'ct') ct++;
+      else if (m === 't') t++;
+      if (ct >= target) return 'ct';
+      if (t >= target) return 't';
+    }
+    const sc = s.ct || 0, st = s.t || 0;
+    if (sc >= target && st >= target) return sc >= st ? 'ct' : 't';
+    if (sc >= target) return 'ct';
+    if (st >= target) return 't';
+    return '';
+  }
+
   function renderSeries(s) {
     if (!s) return;
     latestSeries = s;
@@ -858,13 +874,15 @@
     }
 
     const hint = $('#series-hint');
+    const winner = s.winner || seriesWinner(s);
     if (hint) {
-      const ct = s.ct || 0, t = s.t || 0;
       let msg = '';
-      if (ct >= target) msg = 'CT побеждает в серии!';
-      else if (t >= target) msg = 'T побеждает в серии!';
+      if (winner) {
+        msg = (winner === 'ct' ? 'CT' : 'T') + ' побеждает в серии! Матч остановлен — игроки в наблюдателях.';
+      }
       hint.textContent = msg;
     }
+    $$('[data-series-add]').forEach(btn => { btn.disabled = !!winner; });
 
     const botsEnabled = $('#bots-enabled');
     const botsPerTeam = $('#bots-per-team');

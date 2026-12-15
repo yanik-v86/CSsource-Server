@@ -30,6 +30,10 @@ ConVar g_CvarRequire;
 ConVar g_CvarHint;
 ConVar g_CvarBuyGrace;
 ConVar g_BuyTimeCvar;
+ConVar g_ChatTimeCvar;
+
+bool g_MatchEnded = false;
+float g_ChatTimeSaved = -1.0;
 
 bool g_BuyExtended = false;
 float g_BuyOriginalTime = 0.0;
@@ -51,6 +55,10 @@ public void OnPluginStart()
         "sm_login <пароль> — войти под закреплённым именем и попасть в свою команду");
     RegAdminCmd("sm_auth_reload", Command_Reload, ADMFLAG_RCON,
         "sm_auth_reload — перечитать список зарегистрированных игроков");
+    RegAdminCmd("sm_matchend", Command_MatchEnd, ADMFLAG_RCON,
+        "sm_matchend — остановить матч: перевести игроков в наблюдатели и убрать ботов");
+    RegAdminCmd("sm_matchresume", Command_MatchResume, ADMFLAG_RCON,
+        "sm_matchresume — снять блокировку матча и вернуть авторизованных игроков в команды");
 
     g_CvarRequire = CreateConVar("kiberone_auth_require", "0",
         "1 — держать игроков без логина в наблюдателях до ввода пароля",
@@ -62,6 +70,7 @@ public void OnPluginStart()
         "Сколько секунд закупки гарантировать игроку после входа в команду (0 — выключить)",
         FCVAR_NONE, true, 0.0, true, 120.0);
     g_BuyTimeCvar = FindConVar("mp_buytime");
+    g_ChatTimeCvar = FindConVar("mp_chattime");
 
     AutoExecConfig(true, "kiberone_auth");
 
@@ -76,6 +85,10 @@ public void OnMapStart()
 {
     RestoreBuyTime();
     LoadEntries();
+    if (g_MatchEnded)
+    {
+        ApplyMatchEndedState(false);
+    }
 }
 
 public void OnMapEnd()
@@ -86,6 +99,7 @@ public void OnMapEnd()
 public void OnPluginEnd()
 {
     RestoreBuyTime();
+    RestoreChatTime();
 }
 
 public void OnClientConnected(int client)
@@ -134,6 +148,10 @@ public void OnClientPutInServer(int client)
         return;
     }
     ResetClient(client);
+    if (g_MatchEnded && !IsFakeClient(client))
+    {
+        CreateTimer(0.25, Timer_MatchSpec, GetClientUserId(client), TIMER_FLAG_NO_MAPCHANGE);
+    }
 }
 
 public void OnClientPostAdminCheck(int client)
@@ -143,14 +161,19 @@ public void OnClientPostAdminCheck(int client)
         return;
     }
 
+    if (g_MatchEnded)
+    {
+        CreateTimer(0.1, Timer_MatchSpec, GetClientUserId(client), TIMER_FLAG_NO_MAPCHANGE);
+    }
+
     TryAutoLogin(client);
 
-    if (!g_Authed[client] && g_CvarHint.BoolValue)
+    if (!g_Authed[client] && g_CvarHint.BoolValue && !g_MatchEnded)
     {
         CreateTimer(0.5, Timer_AuthHint, GetClientUserId(client), TIMER_FLAG_NO_MAPCHANGE);
     }
 
-    if (!g_Authed[client] && g_CvarRequire.BoolValue)
+    if (!g_Authed[client] && g_CvarRequire.BoolValue && !g_MatchEnded)
     {
         CreateTimer(0.5, Timer_ForceSpec, GetClientUserId(client), TIMER_FLAG_NO_MAPCHANGE);
     }
@@ -382,6 +405,15 @@ Action Timer_ApplyIdentity(Handle timer, int userid)
 
     ApplyIdentity(client);
 
+    if (g_MatchEnded)
+    {
+        if (GetClientTeam(client) != 1)
+        {
+            ChangeClientTeam(client, 1);
+        }
+        return Plugin_Stop;
+    }
+
     int team = 1;
     if (StrEqual(g_AuthedTeam[client], "ct", false))
     {
@@ -401,6 +433,98 @@ Action Timer_ApplyIdentity(Handle timer, int userid)
         ChangeClientTeam(client, team);
     }
 
+    return Plugin_Stop;
+}
+
+void RestoreChatTime()
+{
+    if (g_ChatTimeCvar != null && g_ChatTimeSaved >= 0.0)
+    {
+        g_ChatTimeCvar.SetFloat(g_ChatTimeSaved);
+        g_ChatTimeSaved = -1.0;
+    }
+}
+
+void ApplyMatchEndedState(bool announce)
+{
+    bool wasEnded = g_MatchEnded;
+    g_MatchEnded = true;
+
+    if (g_ChatTimeCvar != null)
+    {
+        if (g_ChatTimeSaved < 0.0)
+        {
+            g_ChatTimeSaved = g_ChatTimeCvar.FloatValue;
+        }
+        // Не даём движку быстро сменить карту после Intermission_Win_Limit.
+        g_ChatTimeCvar.SetFloat(120.0);
+    }
+
+    ServerCommand("bot_kick");
+    ServerCommand("bot_quota 0");
+    ServerCommand("bot_join_after_player 1");
+
+    for (int i = 1; i <= MaxClients; i++)
+    {
+        if (IsClientInGame(i) && !IsFakeClient(i) && GetClientTeam(i) != 1)
+        {
+            ChangeClientTeam(i, 1);
+        }
+    }
+
+    if (announce && !wasEnded)
+    {
+        PrintToChatAll("[KIBERONE] Матч завершён. Игроки переведены в наблюдатели.");
+    }
+}
+
+void ResumeMatchState()
+{
+    g_MatchEnded = false;
+    RestoreChatTime();
+
+    for (int i = 1; i <= MaxClients; i++)
+    {
+        if (IsClientInGame(i) && !IsFakeClient(i) && g_Authed[i])
+        {
+            CreateTimer(0.25, Timer_ApplyIdentity, GetClientUserId(i), TIMER_FLAG_NO_MAPCHANGE);
+        }
+    }
+}
+
+public Action Command_MatchEnd(int client, int args)
+{
+    ApplyMatchEndedState(true);
+    ReplyToCommand(client, "[KIBERONE] Матч остановлен: игроки в наблюдателях, боты убраны.");
+    return Plugin_Handled;
+}
+
+public Action Command_MatchResume(int client, int args)
+{
+    if (!g_MatchEnded)
+    {
+        ReplyToCommand(client, "[KIBERONE] Матч не остановлен.");
+        return Plugin_Handled;
+    }
+
+    ResumeMatchState();
+    PrintToChatAll("[KIBERONE] Матч возобновлён.");
+    ReplyToCommand(client, "[KIBERONE] Блокировка матча снята.");
+    return Plugin_Handled;
+}
+
+Action Timer_MatchSpec(Handle timer, int userid)
+{
+    int client = GetClientOfUserId(userid);
+    if (!g_MatchEnded || client <= 0 || client > MaxClients || !IsClientInGame(client) || IsFakeClient(client))
+    {
+        return Plugin_Stop;
+    }
+
+    if (GetClientTeam(client) != 1)
+    {
+        ChangeClientTeam(client, 1);
+    }
     return Plugin_Stop;
 }
 
@@ -507,6 +631,16 @@ Action Timer_RestoreBuyTime(Handle timer)
 public Action Event_RoundReset(Event event, const char[] name, bool dontBroadcast)
 {
     RestoreBuyTime();
+    if (g_MatchEnded)
+    {
+        for (int i = 1; i <= MaxClients; i++)
+        {
+            if (IsClientInGame(i) && !IsFakeClient(i) && GetClientTeam(i) != 1)
+            {
+                ChangeClientTeam(i, 1);
+            }
+        }
+    }
     return Plugin_Continue;
 }
 
@@ -550,6 +684,12 @@ public Action Event_PlayerTeam(Event event, const char[] name, bool dontBroadcas
 
     if (client <= 0 || client > MaxClients || !IsClientInGame(client) || IsFakeClient(client))
     {
+        return Plugin_Continue;
+    }
+
+    if (g_MatchEnded && team != 1)
+    {
+        CreateTimer(0.05, Timer_MatchSpec, GetClientUserId(client), TIMER_FLAG_NO_MAPCHANGE);
         return Plugin_Continue;
     }
 
