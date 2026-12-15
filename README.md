@@ -3,6 +3,8 @@
 Портативный Docker-сервер **Counter-Strike: Source** с современной веб-панелью для турниров.
 Сделан по аналогии с проектом `CS-Server` (CS 1.6), но на движке Source: `srcds` и **Source RCON**.
 
+![Веб-панель LETSPLAY · CS:S](assets/panel.png)
+
 ## 📋 Компоненты
 
 | Компонент | Версия | Источник |
@@ -69,6 +71,7 @@ CSsource-Server/
 ├── docker-compose.yml          # Оркестрация (порты 27015/18081)
 ├── docker-entrypoint.sh        # Запуск панели и srcds
 ├── start.sh / stop.sh / restart.sh / status.sh
+├── assets/                     # скриншоты для документации (panel.png)
 ├── server/cstrike/cfg/         # конфиги сервера (монтируются отдельными файлами)
 │   ├── server.cfg
 │   ├── match_3x3.cfg
