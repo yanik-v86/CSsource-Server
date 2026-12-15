@@ -29,11 +29,11 @@ mp_limitteams 2
 mp_autokick 1
 mp_tournament 0
 mp_friendlyfire 0
-mp_roundtime 2
+mp_roundtime 5
 mp_freezetime 6
-mp_buytime 0.25
-mp_c4timer 40
-mp_startmoney 800
+mp_buytime 0.5
+mp_c4timer 30
+mp_startmoney 5000
 mp_timelimit 30
 mp_maxrounds 0
 mp_winlimit 0
@@ -41,6 +41,8 @@ mp_forcecamera 1
 mp_forcechasecam 0
 mp_hostagepenalty 0
 mp_consistency 1
+motdfile "motd.txt"
+motdfile_text "motd_text.txt"
 log on
 sv_logfile 1
 sv_log_onefile 0
@@ -76,8 +78,16 @@ touch "$CFG_DIR/banned_user.cfg" "$CFG_DIR/banned_ip.cfg"
 
 # MOTD-экран приветствия (создаётся панелью/примонтирован из репозитория)
 if [ ! -f "$CSS_DIR/cstrike/motd.txt" ]; then
-  printf '<html><body style="background:#0b0f15;color:#e9f0f8;font-family:Arial"><h1 style="color:#ffb020">KIBERONE · CS:S</h1></body></html>\n' \
+  printf '%s\n' \
+    'Добро пожаловать на турнирный сервер KIBERONE.' \
+    'Выберите команду и дождитесь начала раунда.' \
     > "$CSS_DIR/cstrike/motd.txt"
+fi
+if [ ! -f "$CSS_DIR/cstrike/motd_text.txt" ]; then
+  printf '%s\n' \
+    'Добро пожаловать на турнирный сервер KIBERONE.' \
+    'Выберите команду и дождитесь начала раунда.' \
+    > "$CSS_DIR/cstrike/motd_text.txt"
 fi
 
 # 1) Веб-панель в фоне

@@ -1,0 +1,18 @@
+{
+  "players": [
+    {
+      "id": "f36b128327ef",
+      "name": "Игорёк",
+      "password": "9GP3MUJA",
+      "team": "ct",
+      "steamid": ""
+    },
+    {
+      "id": "fa9b4ffdee4a",
+      "name": "Магистр ЧО",
+      "password": "123",
+      "team": "t",
+      "steamid": ""
+    }
+  ]
+}

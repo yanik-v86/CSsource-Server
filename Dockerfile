@@ -33,6 +33,7 @@ ARG MMSOURCE_URL=https://github.com/alliedmodders/metamod-source/releases/downlo
 ARG SOURCEMOD_URL=https://github.com/alliedmodders/sourcemod/releases/download/1.12.0.7266/sourcemod-1.12.0-git7266-linux.tar.gz
 
 COPY --chown=csserver:csserver server/sourcemod/kiberone_team.sp /tmp/kiberone_team.sp
+COPY --chown=csserver:csserver server/sourcemod/kiberone_auth.sp /tmp/kiberone_auth.sp
 
 RUN set -eux; \
     mkdir -p /tmp/mm /tmp/sm; \
@@ -43,7 +44,8 @@ RUN set -eux; \
     cp -a /tmp/sm/addons/. /home/csserver/css-server/cstrike/addons/; \
     cd /home/csserver/css-server/cstrike/addons/sourcemod/scripting; \
     ./spcomp /tmp/kiberone_team.sp -o../plugins/kiberone_team.smx; \
-    rm -rf /tmp/mm /tmp/sm /tmp/kiberone_team.sp
+    ./spcomp /tmp/kiberone_auth.sp -o../plugins/kiberone_auth.smx; \
+    rm -rf /tmp/mm /tmp/sm /tmp/kiberone_team.sp /tmp/kiberone_auth.sp
 
 # Steam SDK for Source dedicated servers
 RUN mkdir -p /home/csserver/.steam/sdk32 && \
@@ -53,6 +55,7 @@ RUN mkdir -p /home/csserver/.steam/sdk32 && \
 COPY --chown=csserver:csserver server/cstrike/cfg/ /home/csserver/css-server/cstrike/cfg/
 COPY --chown=csserver:csserver server/cstrike/mapcycle.txt /home/csserver/css-server/cstrike/mapcycle.txt
 COPY --chown=csserver:csserver server/cstrike/motd.txt /home/csserver/css-server/cstrike/motd.txt
+COPY --chown=csserver:csserver server/cstrike/motd_text.txt /home/csserver/css-server/cstrike/motd_text.txt
 
 # Web panel
 COPY --chown=csserver:csserver web/ /home/csserver/web/

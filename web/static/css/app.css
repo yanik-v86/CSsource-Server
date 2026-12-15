@@ -599,3 +599,19 @@ textarea { resize: vertical; min-height: 90px; }
   .scoreboard { padding: 18px 12px; gap: 10px; }
   .team-score { font-size: 2.6rem; }
 }
+
+/* ---------------- Player registry ---------------- */
+#registry-form { margin-bottom: 18px; }
+.registry-require {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  background: #0b1119;
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  padding: 12px 14px;
+  margin-bottom: 18px;
+}
+.registry-require .field-help { display: block; margin-top: 4px; line-height: 1.4; }
+.registry-require code { font-family: var(--mono); color: var(--accent); }

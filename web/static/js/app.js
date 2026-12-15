@@ -292,6 +292,94 @@
     } catch (e) { /* тихо: статус и так обновляется */ }
   }
 
+  // ---------- player registry ----------
+  let registryPlayers = [];
+
+  function renderRegistry(players, authPlugin, requireAuth) {
+    const table = $('#registry-table');
+    if (!table) return;
+    registryPlayers = players || [];
+    setText('reg-count', registryPlayers.length);
+    const hint = $('#reg-hint');
+    if (hint && typeof authPlugin === 'boolean') {
+      hint.textContent = authPlugin
+        ? 'Плагин входа активен'
+        : 'Плагин входа не установлен в образе — пересоберите образ';
+    }
+    if (typeof requireAuth === 'boolean') {
+      const req = $('#reg-require');
+      if (req) req.checked = requireAuth;
+    }
+    if (!registryPlayers.length) {
+      table.innerHTML = '<tbody><tr><td colspan="5" class="empty">Пока нет зарегистрированных игроков</td></tr></tbody>';
+      return;
+    }
+    const head = '<thead><tr><th>Имя</th><th>Пароль</th><th>Команда</th><th>SteamID</th><th>Действия</th></tr></thead>';
+    const body = registryPlayers.map(p => {
+      const team = p.team || 'spec';
+      const teamClass = team === 'ct' ? 'ct' : (team === 't' ? 't' : 'none');
+      const teamLabel = team === 'ct' ? 'CT' : (team === 't' ? 'T' : 'SPEC');
+      return '<tr>' +
+        '<td class="pname">' + esc(p.name) + '</td>' +
+        '<td class="mono">' + esc(p.password) + '</td>' +
+        '<td><span class="team-pill ' + teamClass + '">' + teamLabel + '</span></td>' +
+        '<td class="mono">' + esc(p.steamid || '* — любой') + '</td>' +
+        '<td><div class="row-actions">' +
+          '<button class="btn small ghost" data-reg-copy="' + esc(p.password) + '">Копировать</button>' +
+          '<button class="btn small danger" data-reg-delete="' + esc(p.id) + '">Удалить</button>' +
+        '</div></td>' +
+      '</tr>';
+    }).join('');
+    table.innerHTML = head + '<tbody>' + body + '</tbody>';
+  }
+
+  async function loadRegistry() {
+    if (!$('#registry-table')) return;
+    try {
+      const data = await api('/api/registry');
+      renderRegistry(data.players, data.auth_plugin, data.require_auth);
+    } catch (e) { /* тихо */ }
+  }
+
+  const regRequire = $('#reg-require');
+  if (regRequire) regRequire.addEventListener('change', async () => {
+    const value = regRequire.checked ? '1' : '0';
+    try {
+      const data = await api('/api/registry/require', {
+        method: 'POST',
+        body: { require: value },
+      });
+      regRequire.checked = !!data.require_auth;
+      toast(data.require_auth
+        ? 'Вход обязателен: без пароля игроки сидят в наблюдателях'
+        : 'Вход по паролю не обязателен: можно играть без логина', 'ok');
+    } catch (e) {
+      regRequire.checked = !regRequire.checked;
+      toast('Ошибка: ' + e.message, 'err');
+    }
+  });
+
+  const registryForm = $('#registry-form');
+  if (registryForm) registryForm.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const name = $('#reg-name').value.trim();
+    const password = $('#reg-password').value.trim();
+    const team = $('#reg-team').value;
+    const steamid = $('#reg-steamid').value.trim();
+    if (!name) { toast('Укажите имя игрока', 'err'); return; }
+    try {
+      const data = await api('/api/registry/add', {
+        method: 'POST',
+        body: { name, password, team, steamid },
+      });
+      renderRegistry(data.players, data.auth_plugin);
+      registryForm.reset();
+      toast('Игрок зарегистрирован: ' + data.player.name + ' · пароль ' + data.player.password, 'ok', 6000);
+    } catch (e) {
+      toast('Ошибка: ' + e.message, 'err');
+    }
+  });
+
   // ---------- live connection ----------
   let socket = null;
   let fallbackTimer = null;
@@ -457,6 +545,7 @@
 
   loadEvents();
   loadWelcome();
+  loadRegistry();
 
   // win limit chips
   const winInput = document.querySelector('[data-cvar="mp_winlimit"]');
@@ -466,13 +555,20 @@
     $$('#winlimit-chips .chip').forEach(c =>
       c.classList.toggle('active', c.dataset.winlimit === val));
   }
+  const maxRoundsInput = document.querySelector('[data-cvar="mp_maxrounds"]');
   $$('#winlimit-chips .chip').forEach(chip => {
     chip.addEventListener('click', async () => {
       if (!winInput) return;
       winInput.value = chip.dataset.winlimit;
+      if (maxRoundsInput) maxRoundsInput.value = '0';
       updateWinChips();
       try {
-        await api('/api/settings', { method: 'POST', body: { mp_winlimit: chip.dataset.winlimit } });
+        // До N побед: снимаем лимит общего числа раундов, иначе карта
+        // может завершиться раньше по mp_maxrounds.
+        await api('/api/settings', {
+          method: 'POST',
+          body: { mp_winlimit: chip.dataset.winlimit, mp_maxrounds: 0 },
+        });
         toast('Условие победы: до ' + chip.dataset.winlimit + ' побед', 'ok');
       } catch (e) {
         toast('Ошибка: ' + e.message, 'err');
@@ -579,6 +675,44 @@
       catch (e) { toast('Ошибка: ' + e.message, 'err'); }
       return;
     }
+    const regCopy = ev.target.closest('[data-reg-copy]');
+    if (regCopy) {
+      const pw = regCopy.dataset.regCopy || '';
+      try {
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(pw);
+        } else {
+          const ta = document.createElement('textarea');
+          ta.value = pw;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          ta.remove();
+        }
+        toast('Пароль скопирован', 'ok');
+      } catch (e) {
+        prompt('Пароль:', pw);
+      }
+      return;
+    }
+
+    const regDel = ev.target.closest('[data-reg-delete]');
+    if (regDel) {
+      const id = regDel.dataset.regDelete;
+      const player = registryPlayers.find(x => x.id === id);
+      if (!confirm('Удалить игрока ' + (player ? player.name : '') + '?')) return;
+      try {
+        const data = await api('/api/registry/delete', { method: 'POST', body: { id } });
+        renderRegistry(data.players, data.auth_plugin);
+        toast('Игрок удалён', 'ok');
+      } catch (e) {
+        toast('Ошибка: ' + e.message, 'err');
+      }
+      return;
+    }
+
     const mapBtn = ev.target.closest('[data-map]');
     if (mapBtn) {
       const map = mapBtn.dataset.map;

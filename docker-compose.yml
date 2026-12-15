@@ -29,8 +29,10 @@ services:
       - ./server/cstrike/cfg/public.cfg:/home/csserver/css-server/cstrike/cfg/public.cfg:rw
       - ./server/cstrike/cfg/banned_user.cfg:/home/csserver/css-server/cstrike/cfg/banned_user.cfg:rw
       - ./server/cstrike/cfg/banned_ip.cfg:/home/csserver/css-server/cstrike/cfg/banned_ip.cfg:rw
+      - ./server/cstrike/cfg/panel.cfg:/home/csserver/css-server/cstrike/cfg/panel.cfg:rw
       - ./server/cstrike/mapcycle.txt:/home/csserver/css-server/cstrike/mapcycle.txt:rw
       - ./server/cstrike/motd.txt:/home/csserver/css-server/cstrike/motd.txt:rw
+      - ./server/cstrike/motd_text.txt:/home/csserver/css-server/cstrike/motd_text.txt:rw
       - ./logs:/home/csserver/css-server/cstrike/logs:rw
       - ./data:/home/csserver/web/state:rw
     cap_add:

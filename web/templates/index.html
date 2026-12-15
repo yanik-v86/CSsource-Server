@@ -110,6 +110,69 @@
       <table class="players-table" id="pl-players"></table>
     </div>
   </div>
+
+  <div class="card" id="registry-card">
+    <div class="card-head">
+      <h3>Вход игроков по паролю</h3>
+      <span class="badge" id="reg-count">0</span>
+    </div>
+    <p class="muted">
+      Зарегистрируйте игрока заранее: имя, уникальный пароль и команду. При входе на сервер он
+      вводит в чат <code>!login &lt;пароль&gt;</code> — сервер сам установит его имя и переведёт
+      в нужную команду. Для входа без ввода пароля игрок может добавить в клиентский
+      <code>cstrike/cfg/autoexec.cfg</code> строку <code>setinfo kiberone_pw "пароль"</code>.
+      {% if auth_plugin %}
+        <span class="badge ok">плагин входа подключён</span>
+      {% else %}
+        <span class="badge warn">плагин входа не установлен</span> — пересоберите образ
+        (<code>./stop.sh &amp;&amp; ./start.sh</code>).
+      {% endif %}
+    </p>
+    <div class="registry-require">
+      <div>
+        <div class="field-label">Пускать в игру только после входа</div>
+        <div class="field-help">
+          Включено — игроки без пароля остаются в наблюдателях, пока не введут
+          <code>!login &lt;пароль&gt;</code>. Выключено — можно заходить в команды без входа.
+        </div>
+      </div>
+      <label class="switch" title="kiberone_auth_require">
+        <input type="checkbox" id="reg-require">
+        <span class="slider"></span>
+      </label>
+    </div>
+    <form id="registry-form" class="registry-form">
+      <div class="fields">
+        <label class="field">
+          <span class="field-label">Имя игрока</span>
+          <input type="text" id="reg-name" maxlength="32" placeholder="Например: Player_1" required>
+        </label>
+        <label class="field">
+          <span class="field-label">Пароль</span>
+          <input type="text" id="reg-password" maxlength="64" placeholder="Пусто — сгенерировать">
+        </label>
+        <label class="field">
+          <span class="field-label">Команда</span>
+          <select id="reg-team">
+            <option value="ct">CT</option>
+            <option value="t">T</option>
+            <option value="spec">Наблюдатели</option>
+          </select>
+        </label>
+        <label class="field">
+          <span class="field-label">SteamID (необязательно)</span>
+          <input type="text" id="reg-steamid" maxlength="64" placeholder="* — любой">
+        </label>
+      </div>
+      <div class="form-foot">
+        <button class="btn primary" type="submit">Зарегистрировать игрока</button>
+        <span class="muted" id="reg-hint"></span>
+      </div>
+    </form>
+    <div class="table-wrap">
+      <table class="players-table" id="registry-table"></table>
+    </div>
+  </div>
 </section>
 
 <!-- ============ СОБЫТИЯ ============ -->
