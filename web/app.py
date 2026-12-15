@@ -608,7 +608,7 @@ SERIES_DEFAULT = {
 }
 FORMAT_TARGET = {'BO1': 1, 'BO3': 2, 'BO5': 3, 'BO7': 4}
 BOTS_MAX_PER_TEAM = 5
-_series_lock = threading.Lock()
+_series_lock = threading.RLock()
 _match_lock = threading.Lock()
 _match_state = {'ended': None}
 _match_force = {'ts': 0.0}
@@ -694,6 +694,91 @@ def save_series(data):
         pass
 
 
+# ---------------------------------------------------------------------------
+# Уведомление о победе в турнире (хранится до нажатия кнопки «Оглашено»)
+# ---------------------------------------------------------------------------
+def _notification_path():
+    return os.path.join(STATE_DIR, 'tournament_notification.json')
+
+
+def load_notification():
+    """Активное уведомление о победе в серии или None."""
+    try:
+        with open(_notification_path(), encoding='utf-8') as f:
+            stored = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(stored, dict) or not stored.get('active'):
+        return None
+    if stored.get('winner') not in ('ct', 't'):
+        return None
+    try:
+        return {
+            'id': str(stored.get('id') or ''),
+            'active': True,
+            'winner': stored['winner'],
+            'name': str(stored.get('name') or ''),
+            'format': str(stored.get('format') or 'BO3'),
+            'ct': max(0, int(stored.get('ct') or 0)),
+            't': max(0, int(stored.get('t') or 0)),
+            'maps': [m for m in (stored.get('maps') or []) if m in ('ct', 't')],
+            'map': str(stored.get('map') or ''),
+            'created_at': str(stored.get('created_at') or ''),
+            'created_ts': float(stored.get('created_ts') or 0),
+        }
+    except (TypeError, ValueError):
+        return None
+
+
+def save_notification(notice):
+    try:
+        os.makedirs(STATE_DIR, exist_ok=True)
+        # Закрытое уведомление оставляем неактивным маркером, чтобы при
+        # перезапуске панели уже оглашённая победа не всплыла снова.
+        data = notice if notice is not None else {'active': False}
+        with open(_notification_path(), 'w', encoding='utf-8') as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+    except OSError:
+        pass
+
+
+def _ensure_initial_notification():
+    """При первом запуске показать уведомление для уже завершённой серии."""
+    if os.path.exists(_notification_path()):
+        return
+    with _series_lock:
+        series = load_series()
+        if series_is_finished(series):
+            _create_notification_locked(series)
+
+
+def _create_notification_locked(series):
+    """Создать уведомление о новой победе в турнире (вызывать под _series_lock)."""
+    winner = series_winner(series)
+    if not winner:
+        return None
+    notice = {
+        'id': uuid.uuid4().hex,
+        'active': True,
+        'winner': winner,
+        'name': str(series.get('name') or ''),
+        'format': str(series.get('format') or 'BO3'),
+        'ct': int(series.get('ct') or 0),
+        't': int(series.get('t') or 0),
+        'maps': [m for m in (series.get('maps') or []) if m in ('ct', 't')],
+        'map': str(series.get('map') or ''),
+        'created_at': time.strftime('%Y-%m-%d %H:%M:%S'),
+        'created_ts': time.time(),
+    }
+    save_notification(notice)
+    return notice
+
+
+def _emit_notification(notice):
+    if _clients:
+        socketio.emit('series_notification', notice)
+
+
 def _int_from_cvar(raw, cvar):
     try:
         return max(0, int(float(_extract_cvar(raw, cvar) or 0)))
@@ -777,6 +862,7 @@ def _apply_round_win(event):
         data = load_series()
         if series_is_finished(data):
             return False
+        previous_winner = series_winner(data)
         if current_map:
             data['map'] = current_map
         data[f'round_{side}'] += 1
@@ -808,8 +894,13 @@ def _apply_round_win(event):
         data['finished'] = bool(series_w)
         save_series(data)
         payload = dict(data)
+        new_notice = None
+        if series_w and not previous_winner:
+            new_notice = _create_notification_locked(payload)
 
     _emit_series(payload)
+    if new_notice:
+        _emit_notification(new_notice)
     return bool(ended)
 
 
@@ -928,6 +1019,7 @@ def index():
         welcome=load_welcome(),
         sourcemod=sourcemod_available(),
         auth_plugin=auth_plugin_available(),
+        notification=load_notification(),
     )
 
 
@@ -1328,6 +1420,7 @@ def api_series():
     with _series_lock:
         data = load_series()
         was_finished = bool(data.get('finished'))
+        previous_winner = series_winner(data)
         if payload.get('add_map') and was_finished:
             return jsonify({
                 'ok': False,
@@ -1362,7 +1455,12 @@ def api_series():
         save_series(data)
         result = dict(data)
         now_finished = bool(winner)
+        new_notice = None
+        if winner and not previous_winner:
+            new_notice = _create_notification_locked(result)
 
+    if new_notice:
+        _emit_notification(new_notice)
     if now_finished:
         _sync_match_stop(True)
     elif was_finished:
@@ -1375,6 +1473,32 @@ def api_series():
                 pass
     _emit_series(result)
     return jsonify(result)
+
+
+@app.route('/api/series/notification', methods=['GET'])
+@login_required
+def api_series_notification():
+    return jsonify({'ok': True, 'notification': load_notification()})
+
+
+@app.route('/api/series/notification/ack', methods=['POST'])
+@login_required
+def api_series_notification_ack():
+    payload = request.get_json(silent=True) or {}
+    notice_id = str(payload.get('id') or '')
+    with _series_lock:
+        notice = load_notification()
+        if notice is None:
+            return jsonify({'ok': True, 'closed': True, 'notification': None})
+        if notice_id and notice['id'] != notice_id:
+            return jsonify({
+                'ok': True,
+                'closed': False,
+                'notification': notice,
+            })
+        save_notification(None)
+    _emit_notification(None)
+    return jsonify({'ok': True, 'closed': True, 'notification': None})
 
 
 @app.route('/api/series/bots', methods=['POST'])
@@ -1412,6 +1536,7 @@ def on_connect():
     _clients.add(request.sid)
     emit('status_update', fetch_status())
     emit('series_update', load_series())
+    emit('series_notification', load_notification())
     emit('events_update', events_payload())
 
 
@@ -1494,6 +1619,12 @@ def log_loop():
 # MOTD синхронизируем при старте панели
 try:
     _write_motd(load_welcome())
+except Exception:
+    pass
+
+# Если серия уже завершена до появления уведомлений — создаём его один раз
+try:
+    _ensure_initial_notification()
 except Exception:
     pass
 

@@ -581,6 +581,140 @@ textarea { resize: vertical; min-height: 90px; }
 .modal-card .card-head { margin-bottom: 12px; }
 .modal-card .form-foot { align-items: center; }
 
+/* ---------------- Tournament win notice ---------------- */
+.win-notice-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(4, 7, 12, 0.86);
+  backdrop-filter: blur(8px);
+  overflow-y: auto;
+}
+.win-notice-backdrop[hidden] { display: none; }
+body.win-notice-open { overflow: hidden; }
+.win-notice {
+  position: relative;
+  width: min(560px, 100%);
+  padding: 34px 30px 28px;
+  text-align: center;
+  background:
+    radial-gradient(circle at 50% 0%, rgba(255, 176, 32, 0.22), transparent 58%),
+    linear-gradient(180deg, #1a2432 0%, #0d131c 100%);
+  border: 1px solid rgba(255, 176, 32, 0.6);
+  border-radius: 18px;
+  box-shadow:
+    0 0 0 1px rgba(255, 176, 32, 0.15),
+    0 0 60px -12px rgba(255, 176, 32, 0.55),
+    0 30px 70px -20px #000;
+  overflow: hidden;
+  animation: winNoticeIn 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+@keyframes winNoticeIn {
+  from { opacity: 0; transform: scale(0.9) translateY(14px); }
+  to { opacity: 1; transform: none; }
+}
+.win-notice-glow {
+  position: absolute;
+  left: 50%;
+  top: -90px;
+  width: 260px;
+  height: 260px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 176, 32, 0.35), transparent 68%);
+  pointer-events: none;
+  animation: winNoticePulse 2.4s ease-in-out infinite;
+}
+@keyframes winNoticePulse {
+  0%, 100% { opacity: 0.55; transform: translateX(-50%) scale(0.95); }
+  50% { opacity: 1; transform: translateX(-50%) scale(1.08); }
+}
+.win-notice-icon {
+  position: relative;
+  font-size: 3.2rem;
+  line-height: 1;
+  margin-bottom: 10px;
+  filter: drop-shadow(0 0 18px rgba(255, 176, 32, 0.65));
+}
+.win-notice-kicker {
+  position: relative;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin-bottom: 8px;
+}
+.win-notice-title {
+  position: relative;
+  font-size: 2rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  line-height: 1.15;
+  margin-bottom: 14px;
+  color: #fff3d6;
+  text-shadow: 0 2px 24px rgba(255, 176, 32, 0.45);
+}
+.win-notice-winner {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 1.05rem;
+  font-weight: 650;
+  margin-bottom: 12px;
+}
+.win-notice-winner .team-pill { font-size: 0.82rem; padding: 4px 12px; }
+.win-notice-score {
+  position: relative;
+  font-family: var(--mono);
+  font-size: 2.5rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  line-height: 1;
+  margin-bottom: 12px;
+}
+.win-notice-meta {
+  position: relative;
+  color: var(--muted);
+  font-size: 0.9rem;
+  margin-bottom: 10px;
+  min-height: 1.2em;
+}
+.win-notice-meta:empty { display: none; }
+.win-notice-maps {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.win-notice-maps:empty { display: none; }
+.win-notice-hint {
+  position: relative;
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.5;
+  margin: 0 auto 22px;
+  max-width: 420px;
+}
+.win-notice-btn {
+  position: relative;
+  width: 100%;
+  padding: 14px 20px;
+  font-size: 1rem;
+  font-weight: 750;
+  letter-spacing: 0.02em;
+}
+.win-notice-btn:disabled { opacity: 0.65; cursor: wait; }
+
 /* ---------------- Toasts / Flash ---------------- */
 .flashes { margin-bottom: 16px; }
 .flash {

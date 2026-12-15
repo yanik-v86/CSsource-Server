@@ -3,4 +3,5 @@ __pycache__/
 *.pyo
 logs/
 data/tournament.json
+data/tournament_notification.json
 .DS_Store

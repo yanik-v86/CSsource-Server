@@ -492,6 +492,7 @@
     socket.on('status_update', renderStatus);
     socket.on('settings_update', fillSettings);
     socket.on('series_update', renderSeries);
+    socket.on('series_notification', renderTournamentWinNotification);
     socket.on('events_update', renderEvents);
   } else {
     startFallback();
@@ -938,6 +939,72 @@
       toast(enabled && per > 0 ? ('Боты добавлены: по ' + per + ' в CT и T') : 'Боты выключены', 'ok');
     } catch (e) { toast('Ошибка: ' + e.message, 'err'); }
   });
+
+  // ---------- tournament win notification ----------
+  // Модальное уведомление о победе в турнире. Закрывается только кнопкой
+  // «Оглашено — закрыть»: без таймера, Escape и клика по фону.
+  let activeWinNotice = null;
+
+  function renderTournamentWinNotification(notice) {
+    const modal = $('#tournament-win-modal');
+    if (!modal) return;
+    activeWinNotice = notice && notice.winner ? notice : null;
+    if (!activeWinNotice) {
+      modal.hidden = true;
+      document.body.classList.remove('win-notice-open');
+      return;
+    }
+    const winner = activeWinNotice.winner === 'ct' ? 'ct' : 't';
+    const winnerLabel = winner === 'ct' ? 'CT' : 'T';
+    const winnerEl = $('#win-notice-winner');
+    if (winnerEl) {
+      winnerEl.innerHTML = 'Побеждает команда ' +
+        '<span class="team-pill ' + winner + '">' + winnerLabel + '</span>';
+    }
+    setText('win-notice-score', (activeWinNotice.ct || 0) + ' : ' + (activeWinNotice.t || 0));
+    const meta = [activeWinNotice.name || '', activeWinNotice.format || ''].filter(Boolean).join(' · ');
+    setText('win-notice-meta', meta);
+    const mapsEl = $('#win-notice-maps');
+    if (mapsEl) {
+      mapsEl.innerHTML = (activeWinNotice.maps || []).map((m, i) =>
+        '<span class="map-result ' + (m === 'ct' ? 'ct' : 't') + '">Карта ' + (i + 1) + ': ' +
+        (m === 'ct' ? 'CT' : 'T') + '</span>'
+      ).join('');
+    }
+    modal.hidden = false;
+    document.body.classList.add('win-notice-open');
+  }
+
+  async function loadTournamentWinNotification() {
+    try {
+      const data = await api('/api/series/notification');
+      renderTournamentWinNotification(data.notification || null);
+    } catch (e) { /* уведомление придёт по Socket.IO */ }
+  }
+
+  const winNoticeAck = $('#tournament-win-ack');
+  if (winNoticeAck) winNoticeAck.addEventListener('click', async () => {
+    if (!activeWinNotice) return;
+    winNoticeAck.disabled = true;
+    try {
+      const data = await api('/api/series/notification/ack', {
+        method: 'POST',
+        body: { id: activeWinNotice.id },
+      });
+      if (data.closed) {
+        renderTournamentWinNotification(null);
+        toast('Уведомление о победе закрыто', 'ok');
+      } else {
+        renderTournamentWinNotification(data.notification || null);
+      }
+    } catch (e) {
+      toast('Ошибка: ' + e.message, 'err');
+    } finally {
+      winNoticeAck.disabled = false;
+    }
+  });
+
+  loadTournamentWinNotification();
 
   // initial settings load for visible tab
   let savedTab = 'overview';

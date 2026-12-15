@@ -429,4 +429,33 @@
   </div>
 </section>
 
+<!-- ============ УВЕДОМЛЕНИЕ О ПОБЕДЕ В ТУРНИРЕ ============ -->
+<div class="win-notice-backdrop" id="tournament-win-modal"{% if not notification %} hidden{% endif %}>
+  <div class="win-notice" role="alertdialog" aria-modal="true" aria-labelledby="win-notice-title" aria-describedby="win-notice-hint">
+    <div class="win-notice-glow" aria-hidden="true"></div>
+    <div class="win-notice-icon" aria-hidden="true">🏆</div>
+    <div class="win-notice-kicker">Турнир завершён</div>
+    <h2 class="win-notice-title" id="win-notice-title">Победа в турнире!</h2>
+    <div class="win-notice-winner" id="win-notice-winner">
+      {% if notification %}
+        Побеждает команда
+        <span class="team-pill {{ notification.winner }}">{{ 'CT' if notification.winner == 'ct' else 'T' }}</span>
+      {% endif %}
+    </div>
+    <div class="win-notice-score" id="win-notice-score">
+      {% if notification %}{{ notification.ct }} : {{ notification.t }}{% endif %}
+    </div>
+    <div class="win-notice-meta" id="win-notice-meta">
+      {% if notification and notification.name %}{{ notification.name }} · {% endif %}
+      {% if notification %}{{ notification.format }}{% endif %}
+    </div>
+    <div class="win-notice-maps" id="win-notice-maps"></div>
+    <p class="win-notice-hint" id="win-notice-hint">
+      Уведомление не закроется само и не закроется кликом мимо окна — только кнопкой ниже.
+      Используйте его для огласки результата.
+    </p>
+    <button class="btn primary win-notice-btn" id="tournament-win-ack" type="button">Оглашено — закрыть</button>
+  </div>
+</div>
+
 {% endblock %}
