@@ -45,6 +45,7 @@ motdfile "motd.txt"
 motdfile_text "motd_text.txt"
 log on
 sv_logfile 1
+sv_logflush 1
 sv_log_onefile 0
 sv_logbans 1
 sv_logecho 1

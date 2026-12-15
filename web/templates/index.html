@@ -337,17 +337,17 @@
 <section class="panel" id="panel-tournament">
   <div class="card">
     <div class="card-head"><h3>Серия (Best of)</h3></div>
-    <p class="muted">Счёт по картам в серии. Формат задаёт, сколько карт нужно выиграть.</p>
+    <p class="muted">Счёт по картам в серии. Формат задаёт, сколько карт нужно выиграть. Победы в раундах и завершённые карты подхватываются из логов сервера автоматически.</p>
 
     <div class="series-head">
       <label class="field">
         <span class="field-label">Название матча</span>
-        <input type="text" id="series-name" placeholder="Финал · команда A vs команда B">
+        <input type="text" id="series-name" value="{{ series.name }}" placeholder="Финал · команда A vs команда B">
       </label>
       <label class="field">
         <span class="field-label">Формат</span>
         <select id="series-format">
-          {% for f in formats %}<option value="{{ f }}">{{ f }}</option>{% endfor %}
+          {% for f in formats %}<option value="{{ f }}"{% if series.format == f %} selected{% endif %}>{{ f }}</option>{% endfor %}
         </select>
       </label>
     </div>
@@ -355,16 +355,33 @@
     <div class="scoreboard">
       <div class="team ct">
         <span class="team-name">CT</span>
-        <span class="team-score" id="score-ct">0</span>
+        <span class="team-score" id="score-ct">{{ series.ct }}</span>
         <button class="btn small" data-series-add="ct">+ карта</button>
       </div>
-      <div class="vs">VS<span class="target" id="series-target">до 2</span></div>
+      <div class="vs">VS<span class="target" id="series-target">до {{ series_target }}</span></div>
       <div class="team t">
         <span class="team-name">T</span>
-        <span class="team-score" id="score-t">0</span>
+        <span class="team-score" id="score-t">{{ series.t }}</span>
         <button class="btn small" data-series-add="t">+ карта</button>
       </div>
     </div>
+
+    <div class="live-map" id="series-live-map">
+      <div class="live-map-head">
+        <span class="field-label">Текущая карта: <b class="mono" id="series-map">{{ series.map or '—' }}</b></span>
+        <span class="live-map-target muted" id="round-target"></span>
+      </div>
+      <div class="live-score">
+        <span class="team-pill ct">CT</span>
+        <span class="live-num" id="round-ct">{{ series.round_ct }}</span>
+        <span class="live-sep">:</span>
+        <span class="live-num" id="round-t">{{ series.round_t }}</span>
+        <span class="team-pill t">T</span>
+      </div>
+      <div class="muted" id="round-hint">Счёт раундов текущей карты обновляется автоматически из логов CS:S.</div>
+    </div>
+
+    <div class="maps-history" id="series-maps"></div>
 
     <div class="form-foot">
       <button class="btn ghost" id="series-reset">Сбросить серию</button>

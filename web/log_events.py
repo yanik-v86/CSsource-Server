@@ -87,6 +87,14 @@ _SAY_RE = re.compile(
     r'^"(.+?)<(\d+)><([^>]*)><([^>]*)>" say(?:_team)? "(.*)"$'
 )
 
+# Итог раунда: Team "TERRORIST" triggered "Target_Bombed" (CT "0") (T "0")
+_TEAM_TRIGGER_RE = re.compile(
+    r'^Team "(CT|TERRORIST)" triggered "([^"]+)" \(CT "(-?\d+)"\) \(T "(-?\d+)"\)$'
+)
+
+# Загрузка новой карты (первая строка нового лог-файла).
+_LOAD_MAP_RE = re.compile(r'^Loading map "([^"]+)"$')
+
 
 class LogWatcher:
     """Хвост логов CS:S: события, команды игроков и статистика убийств."""
@@ -361,6 +369,30 @@ class LogWatcher:
 
     def _parse_body(self, date, clock, body, replay=False):
         base = {'date': date, 'time': clock, 'replay': replay}
+
+        match = _LOAD_MAP_RE.match(body)
+        if match:
+            return self._add_event(base, {
+                'type': 'map_load',
+                'map': match.group(1),
+            })
+
+        match = _TEAM_TRIGGER_RE.match(body)
+        if match:
+            team, reason, score_ct, score_t = match.groups()
+            # Intermission_* — это уже завершение карты по лимиту, а не победа
+            # в отдельном раунде; иначе можно посчитать один раунд дважды.
+            if reason.startswith('Intermission_'):
+                return None
+            side = 'ct' if team == 'CT' else 't'
+            return self._add_event(base, {
+                'type': 'round_win',
+                'team': team,
+                'side': side,
+                'reason': reason,
+                'score_ct': int(score_ct),
+                'score_t': int(score_t),
+            })
 
         match = _KILL_RE.match(body)
         if match:

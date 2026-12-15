@@ -528,6 +528,36 @@ textarea { resize: vertical; min-height: 90px; }
 .vs { display: flex; flex-direction: column; align-items: center; gap: 6px; color: var(--dim); font-weight: 800; letter-spacing: 0.1em; }
 .vs .target { font-size: 0.72rem; color: var(--accent); font-family: var(--mono); letter-spacing: 0.05em; }
 
+.live-map {
+  margin-top: 18px;
+  padding: 16px 18px;
+  background: #0b1119;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.live-map-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.live-map-target { margin: 0; font-size: 0.78rem; color: var(--accent); font-family: var(--mono); }
+.live-score { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 14px 0 10px; }
+.live-num { font-family: var(--mono); font-size: 2rem; font-weight: 800; min-width: 34px; text-align: center; }
+.live-sep { color: var(--dim); font-family: var(--mono); font-size: 1.5rem; }
+.live-map .muted { margin: 0; font-size: 0.8rem; }
+.live-map .muted.win { color: var(--ok); font-weight: 650; }
+
+.maps-history { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.maps-history:empty { display: none; }
+.map-result {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+}
+.map-result.ct { color: #9fd0ff; background: rgba(77, 171, 247, 0.14); border-color: rgba(77, 171, 247, 0.4); }
+.map-result.t { color: #ffc09a; background: rgba(255, 138, 61, 0.14); border-color: rgba(255, 138, 61, 0.4); }
+
+.event-item.round-win .event-text { color: #cfe3f7; }
+
 /* ---------------- Toasts / Flash ---------------- */
 .flashes { margin-bottom: 16px; }
 .flash {

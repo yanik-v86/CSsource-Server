@@ -144,6 +144,8 @@
   // ---------- killfeed / events ----------
   let latestEvents = [];
   let latestStats = [];
+  let latestSeries = null;
+  let latestSettings = {};
   let eventFilter = 'all';
 
   function teamPill(teamClass, teamLabel) {
@@ -186,16 +188,33 @@
   }
 
   function eventMatches(e) {
-    if (e.type === 'enter') return false;
+    if (e.type === 'enter' || e.type === 'map_load') return false;
     if (eventFilter === 'all') return true;
     if (eventFilter === 'kill') return e.type === 'kill' || e.type === 'suicide';
     if (eventFilter === 'connect') return ['connect', 'disconnect', 'join', 'name'].includes(e.type);
     if (eventFilter === 'say') return e.type === 'say';
-    return true;
+    return false;
   }
 
   function eventLine(e) {
     const time = '<span class="event-time mono">' + esc(e.time) + '</span>';
+    if (e.type === 'round_win') {
+      const side = e.side === 'ct' ? 'ct' : 't';
+      const label = side === 'ct' ? 'CT' : 'T';
+      const reasons = {
+        Target_Bombed: 'бомба взорвана',
+        Target_Saved: 'время вышло',
+        Bomb_Defused: 'бомба обезврежена',
+        All_Hostages_Rescued: 'заложники спасены',
+        Hostages_Not_Rescued: 'заложники не спасены',
+        Terrorists_Eliminated: 'террористы уничтожены',
+        CTs_Eliminated: 'спецназ уничтожен',
+      };
+      const reason = reasons[e.reason] || e.reason || '';
+      return '<div class="event-item round-win">' + time +
+        '<span class="event-icon">🏆</span><span class="event-text">Победа ' +
+        teamPill(side, label) + ' <span class="event-verb">— ' + esc(reason) + '</span></span></div>';
+    }
     if (e.type === 'kill') {
       return '<div class="event-item kill' + (e.teamkill ? ' teamkill' : '') + '">' + time +
         '<span class="event-icon">☠</span>' +
@@ -425,6 +444,7 @@
   // ---------- settings ----------
   function fillSettings(data) {
     if (!data) return;
+    latestSettings = Object.assign({}, latestSettings, data);
     $$('[data-cvar]').forEach(el => {
       const cvar = el.dataset.cvar;
       if (!(cvar in data)) return;
@@ -433,6 +453,7 @@
       else el.value = v;
     });
     updateWinChips();
+    if (latestSeries) renderSeries(latestSeries);
   }
 
   async function loadSettings(force) {
@@ -738,6 +759,7 @@
 
   function renderSeries(s) {
     if (!s) return;
+    latestSeries = s;
     const nameEl = $('#series-name');
     const fmtEl = $('#series-format');
     if (nameEl) nameEl.value = s.name || '';
@@ -746,6 +768,33 @@
     setText('score-t', s.t || 0);
     const target = targetFor(s.format || 'BO3');
     setText('series-target', 'до ' + target);
+
+    setText('series-map', s.map || '—');
+    setText('round-ct', s.round_ct || 0);
+    setText('round-t', s.round_t || 0);
+    let winlimit = parseInt(latestSettings.mp_winlimit, 10);
+    if (isNaN(winlimit)) winlimit = parseInt(s.round_winlimit || 0, 10) || 0;
+    setText('round-target', winlimit > 0 ? 'до ' + winlimit + ' побед на карте' : 'без лимита побед');
+    const roundHint = $('#round-hint');
+    if (roundHint) {
+      let msg = '';
+      if (winlimit > 0) {
+        if ((s.round_t || 0) >= winlimit) msg = 'T выигрывает карту!';
+        else if ((s.round_ct || 0) >= winlimit) msg = 'CT выигрывает карту!';
+      }
+      roundHint.textContent = msg || 'Счёт раундов текущей карты обновляется автоматически из логов CS:S.';
+    }
+
+    const mapsEl = $('#series-maps');
+    if (mapsEl) {
+      const maps = s.maps || [];
+      mapsEl.innerHTML = maps.length
+        ? '<span class="field-label">Сыгранные карты:</span>' + maps.map((m, i) =>
+            '<span class="map-result ' + (m === 'ct' ? 'ct' : 't') + '">Карта ' + (i + 1) + ': ' + (m === 'ct' ? 'CT' : 'T') + '</span>'
+          ).join('')
+        : '';
+    }
+
     const hint = $('#series-hint');
     if (hint) {
       const ct = s.ct || 0, t = s.t || 0;

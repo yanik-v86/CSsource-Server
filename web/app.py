@@ -583,8 +583,17 @@ def _sanitize(item, value):
 # ---------------------------------------------------------------------------
 # Турнирная серия (состояние в JSON)
 # ---------------------------------------------------------------------------
-SERIES_DEFAULT = {'name': '', 'format': 'BO3', 'ct': 0, 't': 0, 'maps': []}
+SERIES_DEFAULT = {
+    'name': '', 'format': 'BO3', 'ct': 0, 't': 0, 'maps': [],
+    # счёт текущей карты (победы в раундах), обновляется по логам CS:S
+    'round_ct': 0, 'round_t': 0, 'map': '', 'last_map_winner': '',
+    'round_winlimit': 0, 'round_maxrounds': 0,
+}
 FORMAT_TARGET = {'BO1': 1, 'BO3': 2, 'BO5': 3, 'BO7': 4}
+_series_lock = threading.Lock()
+# Отложенная смена карты, если сервер не завершил её сам (например, при
+# тестировании без игроков в одной из команд движок не начисляет очки).
+_pending_map_end = {}
 
 
 def _series_path():
@@ -592,17 +601,31 @@ def _series_path():
 
 
 def load_series():
-    data = dict(SERIES_DEFAULT)
+    data = {}
     try:
         with open(_series_path(), encoding='utf-8') as f:
             stored = json.load(f)
+        if not isinstance(stored, dict):
+            stored = {}
+        if stored.get('format') not in FORMAT_TARGET:
+            stored['format'] = 'BO3'
         for key in SERIES_DEFAULT:
-            if key in stored:
-                data[key] = stored[key]
+            data[key] = stored.get(key, SERIES_DEFAULT[key])
     except (OSError, ValueError):
-        pass
+        data = {key: value for key, value in SERIES_DEFAULT.items()}
+
     if data.get('format') not in FORMAT_TARGET:
         data['format'] = 'BO3'
+    for key in ('ct', 't', 'round_ct', 'round_t', 'round_winlimit', 'round_maxrounds'):
+        try:
+            data[key] = max(0, int(data.get(key) or 0))
+        except (TypeError, ValueError):
+            data[key] = 0
+    maps = data.get('maps')
+    data['maps'] = [side for side in maps if side in ('ct', 't')] if isinstance(maps, list) else []
+    data['name'] = str(data.get('name') or '')
+    data['map'] = str(data.get('map') or '')
+    data['last_map_winner'] = str(data.get('last_map_winner') or '')
     return data
 
 
@@ -612,6 +635,121 @@ def save_series(data):
         with open(_series_path(), 'w', encoding='utf-8') as f:
             json.dump(data, f, ensure_ascii=False, indent=2)
     except OSError:
+        pass
+
+
+def _int_from_cvar(raw, cvar):
+    try:
+        return max(0, int(float(_extract_cvar(raw, cvar) or 0)))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _map_from_status(raw):
+    match = re.search(r'(?m)^map\s*:\s*(\S+)', raw or '')
+    return match.group(1) if match else ''
+
+
+def _read_round_limits():
+    raw = get_rcon().send_combined(['status', 'mp_winlimit', 'mp_maxrounds'])
+    return (
+        _int_from_cvar(raw, 'mp_winlimit'),
+        _int_from_cvar(raw, 'mp_maxrounds'),
+        _map_from_status(raw),
+    )
+
+
+def _current_server_map():
+    raw = get_rcon().send('status')
+    return _map_from_status(raw)
+
+
+def _emit_series(data):
+    if _clients:
+        socketio.emit('series_update', data)
+
+
+def _apply_round_win(event):
+    """Зачесть победу в раунде и, при достижении лимита, победу в карте."""
+    side = event.get('side')
+    if side not in ('ct', 't'):
+        return False
+
+    winlimit, maxrounds, current_map = _read_round_limits()
+    with _series_lock:
+        data = load_series()
+        if current_map:
+            data['map'] = current_map
+        data[f'round_{side}'] += 1
+        data['round_winlimit'] = winlimit
+        data['round_maxrounds'] = maxrounds
+
+        rounds_ct = data['round_ct']
+        rounds_t = data['round_t']
+        total = rounds_ct + rounds_t
+        winner = ''
+        if winlimit > 0 and data[f'round_{side}'] >= winlimit:
+            winner = side
+        elif maxrounds > 0 and total >= maxrounds:
+            if rounds_ct > rounds_t:
+                winner = 'ct'
+            elif rounds_t > rounds_ct:
+                winner = 't'
+
+        ended = winner or (maxrounds > 0 and total >= maxrounds)
+        if ended:
+            if winner:
+                data[winner] += 1
+                data['maps'].append(winner)
+                data['last_map_winner'] = winner
+            data['round_ct'] = 0
+            data['round_t'] = 0
+        save_series(data)
+        payload = dict(data)
+
+    _emit_series(payload)
+    return bool(ended)
+
+
+def _handle_map_load(map_name):
+    if not map_name:
+        return
+    _pending_map_end.clear()
+    with _series_lock:
+        data = load_series()
+        data['map'] = str(map_name)
+        data['round_ct'] = 0
+        data['round_t'] = 0
+        data['last_map_winner'] = ''
+        save_series(data)
+        payload = dict(data)
+    _emit_series(payload)
+
+
+def _maybe_finish_map():
+    if not _pending_map_end:
+        return
+    if time.time() < float(_pending_map_end.get('due') or 0):
+        return
+    pending = dict(_pending_map_end)
+    _pending_map_end.clear()
+    current = _current_server_map()
+    if not current:
+        with _series_lock:
+            current = load_series().get('map') or ''
+    if not current or (pending.get('map') and current != pending['map']):
+        return
+    maps = list_mapcycle()
+    if not maps:
+        return
+    try:
+        index = maps.index(current)
+        next_map = maps[(index + 1) % len(maps)]
+    except ValueError:
+        next_map = maps[0]
+    try:
+        get_rcon().send(f'changelevel {next_map}')
+    except Exception:
         pass
 
 
@@ -642,6 +780,7 @@ def logout():
 @app.route('/')
 @login_required
 def index():
+    series = load_series()
     return render_template(
         'index.html',
         match_settings=SETTINGS_SCHEMA['match'],
@@ -649,7 +788,8 @@ def index():
         maps=list_maps(),
         mapcycle=list_mapcycle(),
         configs=MATCH_CONFIGS,
-        series=load_series(),
+        series=series,
+        series_target=FORMAT_TARGET.get(series.get('format'), 2),
         formats=list(FORMAT_TARGET.keys()),
         web_port=WEB_PORT,
         rcon_port=RCON_PORT,
@@ -1012,27 +1152,32 @@ def api_series():
     if request.method == 'GET':
         return jsonify(load_series())
     payload = request.get_json(silent=True) or {}
-    data = load_series()
-    if payload.get('format') in FORMAT_TARGET:
-        data['format'] = payload['format']
-    if 'name' in payload:
-        data['name'] = str(payload['name'])[:80]
-    for side in ('ct', 't'):
-        if side in payload:
-            try:
-                data[side] = max(0, int(payload[side]))
-            except (TypeError, ValueError):
-                pass
-    if payload.get('reset'):
-        data['ct'] = 0
-        data['t'] = 0
-        data['maps'] = []
-    if payload.get('add_map'):
-        side = payload['add_map']
-        if side in ('ct', 't'):
-            data[side] = int(data.get(side, 0)) + 1
-            data.setdefault('maps', []).append(side)
-    save_series(data)
+    with _series_lock:
+        data = load_series()
+        if payload.get('format') in FORMAT_TARGET:
+            data['format'] = payload['format']
+        if 'name' in payload:
+            data['name'] = str(payload['name'])[:80]
+        for side in ('ct', 't'):
+            if side in payload:
+                try:
+                    data[side] = max(0, int(payload[side]))
+                except (TypeError, ValueError):
+                    pass
+        if payload.get('reset'):
+            data['ct'] = 0
+            data['t'] = 0
+            data['maps'] = []
+            data['round_ct'] = 0
+            data['round_t'] = 0
+            data['last_map_winner'] = ''
+            _pending_map_end.clear()
+        if payload.get('add_map'):
+            side = payload['add_map']
+            if side in ('ct', 't'):
+                data[side] = int(data.get(side, 0)) + 1
+                data.setdefault('maps', []).append(side)
+        save_series(data)
     return jsonify(data)
 
 
@@ -1098,7 +1243,24 @@ def log_loop():
         for event in new_events:
             if event.get('type') == 'disconnect':
                 _welcome_sent.pop(str(event.get('uid') or ''), None)
+            if not event.get('replay'):
+                if event.get('type') == 'map_load':
+                    _handle_map_load(event.get('map'))
+                elif event.get('type') == 'round_win':
+                    ended = _apply_round_win(event)
+                    if ended:
+                        with _series_lock:
+                            current_map = load_series().get('map') or ''
+                        if not current_map:
+                            current_map = _current_server_map()
+                        _pending_map_end.clear()
+                        _pending_map_end.update({
+                            'due': time.time() + 6,
+                            'map': current_map,
+                        })
             maybe_welcome(event)
+
+        _maybe_finish_map()
 
         if new_events and _clients:
             socketio.emit('events_update', events_payload())
