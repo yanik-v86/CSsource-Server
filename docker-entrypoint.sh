@@ -18,7 +18,7 @@ if [ ! -f "$CFG_DIR/server.cfg" ]; then
   cat > "$CFG_DIR/server.cfg" <<'EOF'
 // Counter-Strike: Source — базовый конфиг сервера
 hostname "LETSPLAY · CS:S LAN"
-rcon_password "change-me-rcon"
+exec rcon_secret.cfg
 sv_lan 1
 sv_password ""
 sv_region 255
@@ -54,24 +54,16 @@ exec banned_ip.cfg
 EOF
 fi
 
-# Синхронизируем RCON-пароль с переменной окружения
-python3 - "$CFG_DIR/server.cfg" "${RCON_PASSWORD:-}" <<'PY'
-import re
+# Реальный RCON-пароль пишем в отдельный файл rcon_secret.cfg ВНУТРИ контейнера.
+# Он не монтируется на хост и не хранится в git, поэтому пароль не попадает
+# в отслеживаемый server.cfg. server.cfg выполняет его при каждой загрузке карты.
+python3 - "$CFG_DIR/rcon_secret.cfg" "${RCON_PASSWORD:-}" <<'PY'
 import sys
 
 path, password = sys.argv[1], sys.argv[2]
-try:
-    with open(path, encoding='utf-8', errors='ignore') as f:
-        text = f.read()
-except OSError:
-    text = ''
-line = f'rcon_password "{password}"'
-if re.search(r'(?im)^\s*rcon_password\b', text):
-    text = re.sub(r'(?im)^\s*rcon_password\b.*$', line, text, count=1)
-else:
-    text = text.rstrip() + '\n' + line + '\n'
 with open(path, 'w', encoding='utf-8') as f:
-    f.write(text)
+    f.write('// Автосгенерировано при старте контейнера — не редактировать (не в git)\n')
+    f.write(f'rcon_password "{password}"\n')
 PY
 
 # Пустые ban-файлы, чтобы exec не ругался

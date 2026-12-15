@@ -42,7 +42,7 @@ cp .env.example .env   # затем отредактируйте значени�
 ```
 
 - Веб-панель: `WEB_PASSWORD`
-- RCON: `RCON_PASSWORD` (также синхронизируется с `server/cstrike/cfg/server.cfg` при старте контейнера)
+- RCON: `RCON_PASSWORD` (entrypoint генерирует `server/cstrike/cfg/rcon_secret.cfg` внутри контейнера при старте — реальный пароль не хранится в git)
 - Секрет сессий панели: `WEB_SECRET_KEY`
 
 Файл `.env` добавлен в `.gitignore` и не попадает в репозиторий. Обязательно смените значения по умолчанию перед использованием вне локальной сети.
@@ -185,7 +185,7 @@ rcon -a 127.0.0.1:27015 -p "$RCON_PASSWORD" status
 - **`WARNING: Failed to load 32-bit libtinfo.so.5`** — предупреждение старого `srcds_linux` о библиотеке ncurses 5. На работу сервера не влияет. Если нужно убрать его в своём образе, добавьте в `Dockerfile` пакет `libtinfo6:i386` и симлинк на `libtinfo.so.5`.
 - **`Unable to initialize Steam`** — проверьте, что в контейнере существует `~/.steam/sdk32/steamclient.so` (entrypoint создаёт симлинк автоматически).
 - **Порт 27015 занят** — измените `PORT` и `RCON_PORT` в `docker-compose.yml` (оба должны совпадать).
-- **Панель показывает OFFLINE при живом сервере** — проверьте, что `RCON_PASSWORD` в `docker-compose.yml` совпадает с паролем в `server.cfg`; entrypoint синхронизирует его при старте.
+- **Панель показывает OFFLINE при живом сервере** — проверьте, что `RCON_PASSWORD` в `.env` совпадает с паролем, которым запущен `srcds` (entrypoint подставляет его в `rcon_secret.cfg` внутри контейнера при старте).
 
 ## 🔁 Отличия от CS 1.6 версии
 
