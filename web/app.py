@@ -16,6 +16,7 @@ from flask_socketio import SocketIO, emit
 from rcon import RCON
 from status_parser import parse_status, parse_users
 from log_events import LogWatcher
+from league import LeagueIntegration, LeagueError, normalize_steam64
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATE_DIR = os.environ.get('STATE_DIR', os.path.join(BASE_DIR, 'state'))
@@ -612,6 +613,7 @@ _series_lock = threading.RLock()
 _match_lock = threading.Lock()
 _match_state = {'ended': None}
 _match_force = {'ts': 0.0}
+league = None  # LeagueIntegration, создаётся ниже после определения хелперов
 # Отложенная смена карты, если сервер не завершил её сам (например, при
 # тестировании без игроков в одной из команд движок не начисляет очки).
 _pending_map_end = {}
@@ -882,11 +884,18 @@ def _apply_round_win(event):
                 winner = 't'
 
         ended = winner or (maxrounds > 0 and total >= maxrounds)
+        map_result = None
         if ended:
             if winner:
                 data[winner] += 1
                 data['maps'].append(winner)
                 data['last_map_winner'] = winner
+                map_result = {
+                    'map': str(data.get('map') or ''),
+                    'winner': winner,
+                    'score_ct': int(rounds_ct),
+                    'score_t': int(rounds_t),
+                }
             data['round_ct'] = 0
             data['round_t'] = 0
         series_w = series_winner(data)
@@ -901,6 +910,11 @@ def _apply_round_win(event):
     _emit_series(payload)
     if new_notice:
         _emit_notification(new_notice)
+    if map_result and league is not None:
+        try:
+            league.on_map_end(map_result)
+        except Exception:
+            pass
     return bool(ended)
 
 
@@ -934,6 +948,11 @@ def _handle_map_load(map_name):
         save_series(data)
         payload = dict(data)
     _emit_series(payload)
+    if league is not None:
+        try:
+            league.on_map_load(map_name)
+        except Exception:
+            pass
     if series_is_finished(payload):
         try:
             _sync_match_stop(True, force=True)
@@ -974,6 +993,217 @@ def _maybe_finish_map():
         get_rcon().send(f'changelevel {next_map}')
     except Exception:
         pass
+
+
+# ---------------------------------------------------------------------------
+# Интеграция с сайтом лиги (Integration API v1)
+# ---------------------------------------------------------------------------
+def _league_apply_match(match_data, preserve=False):
+    """Применить конфиг матча с сайта к локальной серии панели."""
+    match = (match_data or {}).get('match') or {}
+    teams = (match_data or {}).get('teams') or {}
+    name_a = ((teams.get('a') or {}).get('name') or 'Команда A').strip()
+    name_b = ((teams.get('b') or {}).get('name') or 'Команда B').strip()
+    try:
+        best_of = int(match.get('bestOf') or 3)
+    except (TypeError, ValueError):
+        best_of = 3
+    fmt = f'BO{best_of}'
+    if fmt not in FORMAT_TARGET:
+        fmt = 'BO3'
+
+    with _series_lock:
+        data = load_series()
+        data['format'] = fmt
+        data['name'] = f'{name_a} vs {name_b}'[:80]
+        data['round_ct'] = 0
+        data['round_t'] = 0
+        data['last_map_winner'] = ''
+        if preserve:
+            maps = []
+            side_by_number = {}
+            for item in (match_data or {}).get('sideDraw') or []:
+                if isinstance(item, dict):
+                    try:
+                        side_by_number[int(item.get('mapNumber'))] = (
+                            str(item.get('sideA') or 'CT').upper(),
+                            str(item.get('sideB') or 'T').upper(),
+                        )
+                    except (TypeError, ValueError):
+                        pass
+            reported = [
+                m for m in ((match_data or {}).get('maps') or [])
+                if isinstance(m, dict)
+            ]
+            reported.sort(key=lambda m: int(m.get('mapNumber') or 0))
+            for item in reported:
+                try:
+                    number = int(item.get('mapNumber') or 0)
+                    score_a = int(item.get('scoreA') or 0)
+                    score_b = int(item.get('scoreB') or 0)
+                except (TypeError, ValueError):
+                    continue
+                if score_a == score_b:
+                    continue
+                sides = side_by_number.get(number)
+                side_a = str(item.get('sideA') or (sides[0] if sides else 'CT')).upper()
+                side_b = str(item.get('sideB') or (sides[1] if sides else 'T')).upper()
+                if side_a not in ('CT', 'T'):
+                    side_a = 'CT'
+                if side_b not in ('CT', 'T') or side_b == side_a:
+                    side_b = 'T' if side_a == 'CT' else 'CT'
+                winner_side = side_a if score_a > score_b else side_b
+                maps.append('ct' if winner_side == 'CT' else 't')
+            data['maps'] = maps
+            data['ct'] = sum(1 for m in maps if m == 'ct')
+            data['t'] = sum(1 for m in maps if m == 't')
+            _pending_map_end.clear()
+        else:
+            data['ct'] = 0
+            data['t'] = 0
+            data['maps'] = []
+            _pending_map_end.clear()
+        winner = series_winner(data)
+        data['winner'] = winner
+        data['finished'] = bool(winner)
+        save_series(data)
+        payload = dict(data)
+    _emit_series(payload)
+
+
+def _league_sync_players(match_data, map_number=1):
+    """Добавить/обновить игроков состава матча в локальном реестре входа.
+
+    Новым игрокам генерируется уникальный пароль для !login; уже
+    существующим сохраняются их пароли. Команда CT/T выставляется по
+    жеребьёвке сторон для указанной карты.
+    """
+    teams = (match_data or {}).get('teams') or {}
+    sides = {'a': 'CT', 'b': 'T'}
+    for item in (match_data or {}).get('sideDraw') or []:
+        if not isinstance(item, dict):
+            continue
+        try:
+            if int(item.get('mapNumber') or 0) == int(map_number):
+                side_a = str(item.get('sideA') or 'CT').upper()
+                side_b = str(item.get('sideB') or 'T').upper()
+                if side_a in ('CT', 'T') and side_b in ('CT', 'T') and side_a != side_b:
+                    sides = {'a': side_a, 'b': side_b}
+                break
+        except (TypeError, ValueError):
+            continue
+
+    entries = []
+    changed = False
+    with _registry_lock:
+        players = load_registry()
+        used_passwords = {p['password'] for p in players}
+        by_name = {p['name'].casefold(): p for p in players}
+        by_steam = {}
+        for p in players:
+            steam = p.get('steamid') or ''
+            key = normalize_steam64(steam) or steam.strip()
+            if key:
+                by_steam[key] = p
+
+        for key in ('a', 'b'):
+            team_data = teams.get(key) or {}
+            side = sides.get(key) or ('CT' if key == 'a' else 'T')
+            registry_team = 'ct' if side == 'CT' else 't'
+            for site_player in team_data.get('players') or []:
+                if not isinstance(site_player, dict):
+                    continue
+                nickname = _clean_registry_name(
+                    site_player.get('nickname') or site_player.get('fullName') or ''
+                )
+                if not nickname:
+                    continue
+                external_id = str(site_player.get('externalId') or '').strip()[:64]
+                ext_key = normalize_steam64(external_id) or external_id
+                account = by_steam.get(ext_key) if ext_key else None
+                if account is None:
+                    account = by_name.get(nickname.casefold())
+                created = False
+                if account is None:
+                    password = _gen_password()
+                    for _ in range(50):
+                        if password not in used_passwords:
+                            break
+                        password = _gen_password()
+                    used_passwords.add(password)
+                    account = {
+                        'id': uuid.uuid4().hex[:12],
+                        'name': nickname,
+                        'password': password,
+                        'team': registry_team,
+                        'steamid': external_id,
+                    }
+                    players.append(account)
+                    by_name[nickname.casefold()] = account
+                    if ext_key:
+                        by_steam[ext_key] = account
+                    changed = True
+                    created = True
+                else:
+                    if account.get('team') != registry_team:
+                        account['team'] = registry_team
+                        changed = True
+                    if external_id and not account.get('steamid'):
+                        account['steamid'] = external_id
+                        changed = True
+                        if ext_key:
+                            by_steam[ext_key] = account
+                    if not account.get('password'):
+                        password = _gen_password()
+                        for _ in range(50):
+                            if password not in used_passwords:
+                                break
+                            password = _gen_password()
+                        used_passwords.add(password)
+                        account['password'] = password
+                        changed = True
+                entries.append({
+                    'id': account.get('id'),
+                    'playerId': str(site_player.get('id') or '').strip(),
+                    'name': account.get('name'),
+                    'nickname': nickname,
+                    'externalId': external_id,
+                    'steamid': account.get('steamid') or '',
+                    'team': registry_team,
+                    'teamKey': key,
+                    'side': side,
+                    'password': account.get('password'),
+                    'created': created,
+                })
+
+        if changed:
+            save_registry(players)
+
+    if changed:
+        _reload_auth_plugin()
+    return entries
+
+
+league = LeagueIntegration(
+    STATE_DIR,
+    get_series=load_series,
+    apply_match=_league_apply_match,
+    get_map_stats=lambda: log_watcher.map_leaderboard(),
+    get_registry=load_registry,
+    sync_players=_league_sync_players,
+)
+
+
+def _emit_league():
+    if _clients:
+        socketio.emit('league_update', league.public_state())
+
+
+def _league_error_response(exc):
+    status = getattr(exc, 'status', 0) or 0
+    if status and 400 <= status < 500:
+        return jsonify({'ok': False, 'error': exc.message}), status
+    return jsonify({'ok': False, 'error': exc.message}), 502
 
 
 # ---------------------------------------------------------------------------
@@ -1286,6 +1516,12 @@ def api_registry_password():
         save_registry(players)
 
     _reload_auth_plugin()
+    try:
+        if league is not None:
+            league.sync_active_roster()
+            _emit_league()
+    except Exception:
+        pass
     return jsonify({
         'ok': True,
         'player': target,
@@ -1527,6 +1763,147 @@ def api_series_bots():
 
 
 # ---------------------------------------------------------------------------
+# API интеграции с сайтом лиги
+# ---------------------------------------------------------------------------
+@app.route('/api/league', methods=['GET'])
+@login_required
+def api_league_get():
+    return jsonify(league.public_state())
+
+
+@app.route('/api/league/config', methods=['POST'])
+@login_required
+def api_league_config():
+    payload = request.get_json(silent=True) or request.form
+    updates = {}
+    for key in ('enabled', 'auto_claim', 'auto_apply_match'):
+        if key in payload:
+            updates[key] = str(payload.get(key)).strip().lower() in ('1', 'true', 'on', 'yes')
+    for key in ('api_url', 'token'):
+        if key in payload:
+            updates[key] = payload.get(key)
+    for key in ('poll_seconds', 'heartbeat_seconds'):
+        if key in payload:
+            updates[key] = payload.get(key)
+    league.set_config(updates)
+    _emit_league()
+    return jsonify({'ok': True, 'league': league.public_state()})
+
+
+@app.route('/api/league/test', methods=['POST'])
+@login_required
+def api_league_test():
+    try:
+        league.test_connection()
+    except LeagueError as exc:
+        _emit_league()
+        return _league_error_response(exc)
+    _emit_league()
+    return jsonify({'ok': True, 'league': league.public_state()})
+
+
+@app.route('/api/league/ready', methods=['POST'])
+@login_required
+def api_league_ready():
+    try:
+        state = league.get_ready_matches()
+    except LeagueError as exc:
+        _emit_league()
+        return _league_error_response(exc)
+    _emit_league()
+    return jsonify(state)
+
+
+@app.route('/api/league/refresh', methods=['POST'])
+@login_required
+def api_league_refresh():
+    try:
+        state = league.refresh_now()
+    except LeagueError as exc:
+        _emit_league()
+        return _league_error_response(exc)
+    _emit_league()
+    return jsonify(state)
+
+
+@app.route('/api/league/claim', methods=['POST'])
+@login_required
+def api_league_claim():
+    payload = request.get_json(silent=True) or request.form
+    match_id = str(payload.get('match_id') or payload.get('matchId') or '').strip()
+    if not match_id:
+        return jsonify({'ok': False, 'error': 'Не указан матч'}), 400
+    try:
+        state = league.claim_match(match_id)
+    except LeagueError as exc:
+        _emit_league()
+        return _league_error_response(exc)
+    _emit_league()
+    return jsonify(state)
+
+
+@app.route('/api/league/heartbeat', methods=['POST'])
+@login_required
+def api_league_heartbeat():
+    try:
+        league.heartbeat(reason='manual')
+    except LeagueError as exc:
+        _emit_league()
+        return _league_error_response(exc)
+    _emit_league()
+    return jsonify(league.public_state())
+
+
+@app.route('/api/league/release', methods=['POST'])
+@login_required
+def api_league_release():
+    try:
+        state = league.release_match()
+    except LeagueError as exc:
+        _emit_league()
+        return _league_error_response(exc)
+    _emit_league()
+    return jsonify(state)
+
+
+@app.route('/api/league/players/sync', methods=['POST'])
+@login_required
+def api_league_players_sync():
+    try:
+        state = league.sync_active_roster()
+    except Exception as exc:
+        return jsonify({'ok': False, 'error': str(exc)}), 500
+    _emit_league()
+    return jsonify(state)
+
+
+@app.route('/api/league/queue/retry', methods=['POST'])
+@login_required
+def api_league_queue_retry():
+    payload = request.get_json(silent=True) or request.form
+    item_id = str(payload.get('id') or '').strip() or None
+    league.retry_queue(item_id)
+    try:
+        league.tick(force=True)
+    except Exception:
+        pass
+    _emit_league()
+    return jsonify(league.public_state())
+
+
+@app.route('/api/league/queue/discard', methods=['POST'])
+@login_required
+def api_league_queue_discard():
+    payload = request.get_json(silent=True) or request.form
+    item_id = str(payload.get('id') or '').strip()
+    if not item_id:
+        return jsonify({'ok': False, 'error': 'Не указан элемент очереди'}), 400
+    league.discard_queue(item_id)
+    _emit_league()
+    return jsonify(league.public_state())
+
+
+# ---------------------------------------------------------------------------
 # Socket.IO
 # ---------------------------------------------------------------------------
 @socketio.on('connect')
@@ -1538,6 +1915,7 @@ def on_connect():
     emit('series_update', load_series())
     emit('series_notification', load_notification())
     emit('events_update', events_payload())
+    emit('league_update', league.public_state())
 
 
 @socketio.on('disconnect')
@@ -1576,6 +1954,19 @@ def status_loop():
         except Exception:
             data = {'online': False, 'players': []}
         socketio.emit('status_update', data)
+
+
+def league_loop():
+    while True:
+        socketio.sleep(2)
+        try:
+            if league.tick() and _clients:
+                socketio.emit('league_update', league.public_state())
+        except Exception as exc:
+            try:
+                league.log('error', f'Ошибка фонового цикла интеграции: {exc}')
+            except Exception:
+                pass
 
 
 def log_loop():
@@ -1644,6 +2035,7 @@ except Exception:
 
 socketio.start_background_task(status_loop)
 socketio.start_background_task(log_loop)
+socketio.start_background_task(league_loop)
 
 
 if __name__ == '__main__':

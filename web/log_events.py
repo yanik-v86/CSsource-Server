@@ -106,6 +106,9 @@ class LogWatcher:
 
         self.events = deque(maxlen=MAX_EVENTS)
         self.stats = {}
+        # Статистика только текущей карты (сбрасывается при загрузке карты).
+        # Используется интеграцией с сайтом лиги для отчётов по картам.
+        self.map_stats = {}
         self.teams = {}
 
         self._lock = threading.RLock()
@@ -146,6 +149,11 @@ class LogWatcher:
                 stat['uid'] = str(uid)
                 self.stats[str(uid)] = stat
 
+        for uid, stat in (data.get('map_stats') or {}).items():
+            if isinstance(stat, dict):
+                stat['uid'] = str(uid)
+                self.map_stats[str(uid)] = stat
+
         for uid, team in (data.get('teams') or {}).items():
             if team:
                 self.teams[str(uid)] = team
@@ -162,6 +170,7 @@ class LogWatcher:
             'next_id': self._next_id,
             'events': list(self.events),
             'stats': self.stats,
+            'map_stats': self.map_stats,
             'teams': self.teams,
         }
         try:
@@ -309,6 +318,7 @@ class LogWatcher:
         with self._lock:
             self.events.clear()
             self.stats.clear()
+            self.map_stats.clear()
             self._next_id = 1
             self._dirty = True
             self._save_locked(force=True)
@@ -332,6 +342,12 @@ class LogWatcher:
             row['kd'] = round(kills / deaths, 2) if deaths else float(kills)
         rows.sort(key=lambda r: (-r['kills'], r['deaths'], str(r.get('name', '')).lower()))
         return rows[:limit]
+
+    def map_leaderboard(self):
+        """Статистика игроков только текущей карты."""
+        with self._lock:
+            rows = [dict(stat) for stat in self.map_stats.values()]
+        return rows
 
     def decorate_players(self, players):
         """Добавить к игрокам из `status` команду и K/D из killfeed."""
@@ -372,6 +388,7 @@ class LogWatcher:
 
         match = _LOAD_MAP_RE.match(body)
         if match:
+            self.map_stats = {}
             return self._add_event(base, {
                 'type': 'map_load',
                 'map': match.group(1),
@@ -408,6 +425,10 @@ class LogWatcher:
             victim = self._stat(vuid, vname, vsteam)
             victim['deaths'] = int(victim.get('deaths') or 0) + 1
             victim['team'] = vteam
+            mkiller = self._map_stat(kuid, kname, ksteam, kteam)
+            mkiller['kills'] = int(mkiller.get('kills') or 0) + 1
+            mvictim = self._map_stat(vuid, vname, vsteam, vteam)
+            mvictim['deaths'] = int(mvictim.get('deaths') or 0) + 1
             self._set_team(kuid, kteam)
             self._set_team(vuid, vteam)
             return self._add_event(base, {
@@ -426,6 +447,8 @@ class LogWatcher:
             stat['deaths'] = int(stat.get('deaths') or 0) + 1
             stat['suicides'] = int(stat.get('suicides') or 0) + 1
             stat['team'] = team
+            mstat = self._map_stat(uid, name, steam, team)
+            mstat['deaths'] = int(mstat.get('deaths') or 0) + 1
             self._set_team(uid, team)
             return self._add_event(base, {
                 'type': 'suicide',
@@ -528,6 +551,28 @@ class LogWatcher:
                 stat['name'] = name
             if steam:
                 stat['steam'] = steam
+        return stat
+
+    def _map_stat(self, uid, name, steam, team=''):
+        key = str(uid)
+        stat = self.map_stats.get(key)
+        if stat is None:
+            stat = {
+                'uid': key,
+                'name': name or '',
+                'steam': steam or '',
+                'team': team or '',
+                'kills': 0,
+                'deaths': 0,
+            }
+            self.map_stats[key] = stat
+        else:
+            if name:
+                stat['name'] = name
+            if steam:
+                stat['steam'] = steam
+            if team:
+                stat['team'] = team
         return stat
 
     def _set_team(self, uid, team):

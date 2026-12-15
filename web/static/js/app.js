@@ -47,6 +47,7 @@
     $$('.panel').forEach(p => p.classList.toggle('active', p.id === 'panel-' + name));
     try { localStorage.setItem('css_tab', name); } catch (e) {}
     if (name === 'match' || name === 'server') loadSettings();
+    if (name === 'league') loadLeague();
   }
 
   $$('.tab').forEach(tab => tab.addEventListener('click', () => switchTab(tab.dataset.tab)));
@@ -494,6 +495,7 @@
     socket.on('series_update', renderSeries);
     socket.on('series_notification', renderTournamentWinNotification);
     socket.on('events_update', renderEvents);
+    socket.on('league_update', renderLeague);
   } else {
     startFallback();
   }
@@ -1006,8 +1008,397 @@
 
   loadTournamentWinNotification();
 
+  // ---------- league integration ----------
+  let latestLeague = null;
+
+  function leagueTime(ts) {
+    if (!ts) return '—';
+    const d = new Date(Number(ts) * 1000);
+    if (isNaN(d.getTime())) return '—';
+    return d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  }
+
+  function leagueTeamName(teams, key) {
+    const t = (teams || {})[key] || {};
+    return (t.name || (key === 'a' ? 'Команда A' : 'Команда B'));
+  }
+
+  function renderLeagueMatch(m, extra) {
+    if (!m || !m.match) return '';
+    const match = m.match || {};
+    const tour = m.tournament || {};
+    const teams = m.teams || {};
+    const series = m.series || {};
+    const nameA = leagueTeamName(teams, 'a');
+    const nameB = leagueTeamName(teams, 'b');
+    const tagA = (teams.a || {}).tag || '';
+    const tagB = (teams.b || {}).tag || '';
+    const maps = (m.maps || []).slice().sort((a, b) => (a.mapNumber || 0) - (b.mapNumber || 0));
+    const rows = maps.map(map => {
+      const scoreA = Number(map.scoreA || 0);
+      const scoreB = Number(map.scoreB || 0);
+      const winner = scoreA === scoreB ? '' : (scoreA > scoreB ? 'a' : 'b');
+      return '<div class="league-map-row">' +
+        '<span class="mono">Карта ' + esc(map.mapNumber) + '</span>' +
+        '<span>' + esc(map.mapName || '—') + '</span>' +
+        '<span class="mono' + (winner === 'a' ? ' league-win' : '') + '">' + scoreA + '</span>' +
+        '<span class="muted">:</span>' +
+        '<span class="mono' + (winner === 'b' ? ' league-win' : '') + '">' + scoreB + '</span>' +
+        '<span class="muted mono">' + esc(map.sideA || '') + '/' + esc(map.sideB || '') + '</span>' +
+      '</div>';
+    }).join('');
+    let currentHtml = '';
+    if (extra && extra.current_map) {
+      const cm = extra.current_map;
+      const sideA = cm.sideA || 'CT';
+      const sideB = cm.sideB || 'T';
+      currentHtml = '<div class="league-current-map">' +
+        '<span class="field-label">Текущая карта</span>' +
+        '<div><b>#' + esc(cm.mapNumber) + '</b> · <span class="mono">' + esc(cm.mapName || 'ожидание загрузки') + '</span></div>' +
+        '<div class="muted">' + esc(nameA) + ' — <b>' + esc(sideA) + '</b> · ' +
+        esc(nameB) + ' — <b>' + esc(sideB) + '</b></div>' +
+      '</div>';
+    }
+    const sideDraw = (m.sideDraw || []).map(item =>
+      '<span class="league-side-chip mono">#' + esc(item.mapNumber) + ' A:' + esc(item.sideA) + ' B:' + esc(item.sideB) + '</span>'
+    ).join('');
+    return '<div class="league-match-head">' +
+        '<div><b>' + esc(nameA) + '</b>' + (tagA ? ' <span class="muted">' + esc(tagA) + '</span>' : '') +
+        ' <span class="league-vs">vs</span> <b>' + esc(nameB) + '</b>' +
+        (tagB ? ' <span class="muted">' + esc(tagB) + '</span>' : '') + '</div>' +
+        '<div class="muted">' + esc(tour.name || '') +
+        (tour.roundLabel ? ' · ' + esc(tour.roundLabel) : '') +
+        ' · Bo' + esc(match.bestOf || '?') + ' (до ' + esc(match.mapsToWin || '?') + ' карт)</div>' +
+      '</div>' +
+      '<div class="league-score-line">' +
+        '<span class="league-score">' + esc(series.mapsWonA || 0) + '</span>' +
+        '<span class="muted">:</span>' +
+        '<span class="league-score">' + esc(series.mapsWonB || 0) + '</span>' +
+        '<span class="muted">· карт принято: ' + esc(series.reportedMaps || 0) + '</span>' +
+        (series.finished ? '<span class="badge ok">серия завершена</span>' : '') +
+      '</div>' +
+      (rows ? '<div class="league-maps">' + rows + '</div>' : '') +
+      currentHtml +
+      (sideDraw ? '<div class="league-sides"><span class="field-label">Жеребьёвка сторон</span>' + sideDraw + '</div>' : '');
+  }
+
+  function renderLeagueRoster(accounts) {
+    if (!accounts || !accounts.length) return '';
+    const rows = accounts.map(a => {
+      const side = a.side === 'CT' ? 'ct' : 't';
+      const name = a.name || a.nickname || '—';
+      const nick = a.nickname && a.nickname !== name ? ' <span class="muted">(' + esc(a.nickname) + ')</span>' : '';
+      return '<tr>' +
+        '<td><span class="team-pill ' + side + '">' + esc(a.side || '—') + '</span> ' +
+          '<span class="muted">' + (a.teamKey === 'a' ? 'A' : 'B') + '</span></td>' +
+        '<td class="pname">' + esc(name) + nick + '</td>' +
+        '<td class="mono">' + esc(a.steamid || a.externalId || '—') + '</td>' +
+        '<td class="mono">' + esc(a.password || '—') + '</td>' +
+        '<td>' + (a.created ? '<span class="badge ok">добавлен</span>' : '<span class="badge">уже был</span>') + '</td>' +
+        '<td><div class="row-actions">' +
+          '<button class="btn small ghost" type="button" data-reg-copy="' + esc(a.password || '') + '">Копировать</button>' +
+          '<button class="btn small" type="button" data-league-regen="' + esc(a.id || '') + '">Сменить пароль</button>' +
+        '</div></td>' +
+      '</tr>';
+    }).join('');
+    return '<div class="league-roster">' +
+      '<div class="card-head"><h3>Игроки матча и пароли входа</h3>' +
+        '<span class="badge ok">' + accounts.length + '</span></div>' +
+      '<p class="muted">Игроки добавлены в локальный реестр входа: в игре нужно ввести ' +
+        '<code>!login &lt;пароль&gt;</code>. Команда CT/T выставлена по жеребьёвке текущей карты. ' +
+        'Пароль можно скопировать или сменить здесь же / во вкладке «Игроки».</p>' +
+      '<div class="table-wrap"><table class="players-table">' +
+        '<thead><tr><th>Сторона</th><th>Игрок</th><th>SteamID</th><th>Пароль</th><th>Статус</th><th>Действия</th></tr></thead>' +
+        '<tbody>' + rows + '</tbody>' +
+      '</table></div>' +
+    '</div>';
+  }
+
+  function renderLeague(data) {
+    if (!data) return;
+    latestLeague = data;
+    const cfg = data.config || {};
+    const urlEl = $('#league-api-url');
+    const tokenEl = $('#league-token');
+    const enabledEl = $('#league-enabled');
+    const autoClaimEl = $('#league-auto-claim');
+    const autoApplyEl = $('#league-auto-apply');
+    if (urlEl && document.activeElement !== urlEl) urlEl.value = cfg.api_url || '';
+    if (tokenEl && document.activeElement !== tokenEl) tokenEl.value = cfg.token || '';
+    if (enabledEl) enabledEl.checked = !!cfg.enabled;
+    if (autoClaimEl) autoClaimEl.checked = !!cfg.auto_claim;
+    if (autoApplyEl) autoApplyEl.checked = !!cfg.auto_apply_match;
+
+    const badge = $('#league-conn-badge');
+    if (badge) {
+      badge.textContent = data.connected ? 'подключено' : (cfg.enabled ? 'нет связи' : 'выключено');
+      badge.className = 'badge ' + (data.connected ? 'ok' : (cfg.enabled ? 'warn' : ''));
+    }
+    const me = data.me || {};
+    const info = $('#league-conn-info');
+    if (info) {
+      const parts = [];
+      if (me.name) parts.push('Сервер: ' + me.name);
+      if (me.game && me.game.name) parts.push('Игра: ' + me.game.name);
+      if (data.last_sync) parts.push('Синхр.: ' + leagueTime(data.last_sync));
+      if (data.last_error) parts.push('Ошибка: ' + data.last_error);
+      info.textContent = parts.join(' · ');
+    }
+
+    const activeEl = $('#league-active');
+    const matchBadge = $('#league-match-badge');
+    const hbBtn = $('#league-heartbeat');
+    const releaseBtn = $('#league-release');
+    const syncPlayersBtn = $('#league-sync-players');
+    const active = data.active_match;
+    if (activeEl) {
+      if (active) {
+        activeEl.innerHTML = renderLeagueMatch(active, data) + renderLeagueRoster(data.roster_accounts || []);
+      } else if (data.last_match) {
+        activeEl.innerHTML = '<p class="muted">Последний завершённый матч:</p>' + renderLeagueMatch(data.last_match, null);
+      } else {
+        activeEl.innerHTML = '<p class="muted">Активного матча нет.</p>';
+      }
+    }
+    if (matchBadge) {
+      if (active) {
+        const st = ((active.match || {}).status) || 'LIVE';
+        matchBadge.textContent = st;
+        matchBadge.className = 'badge ' + (st === 'LIVE' ? 'ok' : '');
+      } else {
+        matchBadge.textContent = '—';
+        matchBadge.className = 'badge';
+      }
+    }
+    if (hbBtn) hbBtn.disabled = !active;
+    if (releaseBtn) releaseBtn.disabled = !active;
+    if (syncPlayersBtn) syncPlayersBtn.disabled = !active;
+
+    const ready = data.ready_matches || [];
+    setText('league-ready-count', ready.length);
+    const readyEl = $('#league-ready');
+    if (readyEl) {
+      if (!ready.length) {
+        readyEl.innerHTML = '<p class="muted">Нет готовых матчей.</p>';
+      } else {
+        readyEl.innerHTML = ready.map(m => {
+          const teams = m.teams || {};
+          const nameA = leagueTeamName(teams, 'a');
+          const nameB = leagueTeamName(teams, 'b');
+          const tour = m.tournament || {};
+          const disabled = active ? ' disabled' : '';
+          return '<div class="league-ready-row">' +
+            '<div><b>' + esc(nameA) + '</b> vs <b>' + esc(nameB) + '</b>' +
+              '<div class="muted">' + esc(tour.name || '') +
+              (m.roundLabel ? ' · ' + esc(m.roundLabel) : '') +
+              ' · Bo' + esc(m.bestOf || '?') + '</div></div>' +
+            '<button class="btn small primary" type="button" data-league-claim="' + esc(m.id) + '"' + disabled + '>Забрать</button>' +
+          '</div>';
+        }).join('');
+      }
+    }
+
+    const queue = data.queue || [];
+    setText('league-queue-count', queue.length);
+    const queueEl = $('#league-queue');
+    if (queueEl) {
+      if (!queue.length) {
+        queueEl.innerHTML = '<p class="muted">Очередь пуста.</p>';
+      } else {
+        queueEl.innerHTML = queue.map(q => {
+          const p = q.payload || {};
+          const blocked = q.blocked ? '<span class="badge warn">ошибка</span>' : '<span class="badge">ожидает</span>';
+          return '<div class="league-queue-row">' +
+            '<div><b>Карта ' + esc(q.mapNumber) + '</b> · ' + esc(p.mapName || '—') +
+              ' · <span class="mono">' + esc(p.scoreA) + ':' + esc(p.scoreB) + '</span>' +
+              ' · <span class="muted">A ' + esc(p.sideA || '') + ' / B ' + esc(p.sideB || '') + '</span>' +
+              ' · игроков: ' + esc((p.players || []).length) +
+              '<div class="muted">попыток: ' + esc(q.attempts || 0) +
+              (q.last_error ? ' · ' + esc(q.last_error) : '') + '</div></div>' +
+            '<div class="row-actions">' + blocked +
+              '<button class="btn small" type="button" data-league-retry="' + esc(q.id) + '">Повторить</button>' +
+              '<button class="btn small danger" type="button" data-league-discard="' + esc(q.id) + '">Удалить</button>' +
+            '</div></div>';
+        }).join('');
+      }
+    }
+
+    const logEl = $('#league-log');
+    if (logEl) {
+      const rows = (data.log || []).slice().reverse();
+      if (!rows.length) {
+        logEl.innerHTML = '<p class="muted">Событий пока нет.</p>';
+      } else {
+        logEl.innerHTML = rows.map(item =>
+          '<div class="league-log-row ' + esc(item.level || 'info') + '">' +
+            '<span class="mono muted">' + esc(item.time || '') + '</span>' +
+            '<span>' + esc(item.text || '') + '</span>' +
+          '</div>'
+        ).join('');
+      }
+    }
+  }
+
+  async function loadLeague() {
+    if (!$('#panel-league')) return;
+    try {
+      renderLeague(await api('/api/league'));
+    } catch (e) { /* тихо */ }
+  }
+
+  const leagueForm = $('#league-config-form');
+  if (leagueForm) leagueForm.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const urlEl = $('#league-api-url');
+    const tokenEl = $('#league-token');
+    const enabledEl = $('#league-enabled');
+    const autoClaimEl = $('#league-auto-claim');
+    const autoApplyEl = $('#league-auto-apply');
+    try {
+      const data = await api('/api/league/config', {
+        method: 'POST',
+        body: {
+          api_url: urlEl ? urlEl.value.trim() : '',
+          token: tokenEl ? tokenEl.value.trim() : '',
+          enabled: !!(enabledEl && enabledEl.checked),
+          auto_claim: !!(autoClaimEl && autoClaimEl.checked),
+          auto_apply_match: !!(autoApplyEl && autoApplyEl.checked),
+        },
+      });
+      renderLeague(data.league);
+      toast('Настройки интеграции сохранены', 'ok');
+    } catch (e) {
+      toast('Ошибка: ' + e.message, 'err');
+    }
+  });
+
+  const leagueTestBtn = $('#league-test');
+  if (leagueTestBtn) leagueTestBtn.addEventListener('click', async () => {
+    leagueTestBtn.disabled = true;
+    try {
+      const data = await api('/api/league/test', { method: 'POST', body: {} });
+      renderLeague(data.league);
+      toast('Подключение к лиге работает', 'ok');
+    } catch (e) {
+      toast('Ошибка подключения: ' + e.message, 'err');
+      loadLeague();
+    } finally {
+      leagueTestBtn.disabled = false;
+    }
+  });
+
+  const leagueRefreshBtn = $('#league-refresh');
+  if (leagueRefreshBtn) leagueRefreshBtn.addEventListener('click', async () => {
+    leagueRefreshBtn.disabled = true;
+    try {
+      renderLeague(await api('/api/league/refresh', { method: 'POST', body: {} }));
+      toast('Состояние интеграции обновлено', 'ok');
+    } catch (e) {
+      toast('Ошибка: ' + e.message, 'err');
+    } finally {
+      leagueRefreshBtn.disabled = false;
+    }
+  });
+
+  const leagueHeartbeatBtn = $('#league-heartbeat');
+  if (leagueHeartbeatBtn) leagueHeartbeatBtn.addEventListener('click', async () => {
+    try {
+      renderLeague(await api('/api/league/heartbeat', { method: 'POST', body: {} }));
+      toast('Heartbeat отправлен', 'ok');
+    } catch (e) {
+      toast('Ошибка: ' + e.message, 'err');
+    }
+  });
+
+  const leagueSyncPlayersBtn = $('#league-sync-players');
+  if (leagueSyncPlayersBtn) leagueSyncPlayersBtn.addEventListener('click', async () => {
+    leagueSyncPlayersBtn.disabled = true;
+    try {
+      renderLeague(await api('/api/league/players/sync', { method: 'POST', body: {} }));
+      loadRegistry();
+      toast('Игроки матча синхронизированы с реестром', 'ok');
+    } catch (e) {
+      toast('Ошибка: ' + e.message, 'err');
+    } finally {
+      if (latestLeague && latestLeague.active_match) leagueSyncPlayersBtn.disabled = false;
+    }
+  });
+
+  const leagueReleaseBtn = $('#league-release');
+  if (leagueReleaseBtn) leagueReleaseBtn.addEventListener('click', async () => {
+    if (!confirm('Освободить активный матч на сайте?')) return;
+    try {
+      renderLeague(await api('/api/league/release', { method: 'POST', body: {} }));
+      toast('Матч освобождён', 'ok');
+    } catch (e) {
+      toast('Ошибка: ' + e.message, 'err');
+    }
+  });
+
+  document.addEventListener('click', async (ev) => {
+    const claimBtn = ev.target.closest('[data-league-claim]');
+    if (claimBtn) {
+      const id = claimBtn.dataset.leagueClaim;
+      if (!confirm('Забрать матч на этот сервер?')) return;
+      claimBtn.disabled = true;
+      try {
+        renderLeague(await api('/api/league/claim', { method: 'POST', body: { match_id: id } }));
+        toast('Матч забран', 'ok');
+      } catch (e) {
+        toast('Ошибка: ' + e.message, 'err');
+        claimBtn.disabled = false;
+        loadLeague();
+      }
+      return;
+    }
+    const retryBtn = ev.target.closest('[data-league-retry]');
+    if (retryBtn) {
+      try {
+        renderLeague(await api('/api/league/queue/retry', {
+          method: 'POST', body: { id: retryBtn.dataset.leagueRetry },
+        }));
+        toast('Повтор отправки запущен', 'ok');
+      } catch (e) {
+        toast('Ошибка: ' + e.message, 'err');
+      }
+      return;
+    }
+    const regenPwBtn = ev.target.closest('[data-league-regen]');
+    if (regenPwBtn) {
+      const playerId = regenPwBtn.dataset.leagueRegen;
+      if (!playerId) return;
+      regenPwBtn.disabled = true;
+      try {
+        const data = await api('/api/registry/password', {
+          method: 'POST', body: { id: playerId, password: '' },
+        });
+        await loadLeague();
+        toast('Новый пароль игрока ' + (data.player ? data.player.name : '') + ': ' + data.player.password, 'ok', 7000);
+      } catch (e) {
+        toast('Ошибка: ' + e.message, 'err');
+        regenPwBtn.disabled = false;
+      }
+      return;
+    }
+    const discardBtn = ev.target.closest('[data-league-discard]');
+    if (discardBtn) {
+      if (!confirm('Удалить отчёт о карте из очереди?')) return;
+      try {
+        renderLeague(await api('/api/league/queue/discard', {
+          method: 'POST', body: { id: discardBtn.dataset.leagueDiscard },
+        }));
+        toast('Отчёт удалён из очереди', 'ok');
+      } catch (e) {
+        toast('Ошибка: ' + e.message, 'err');
+      }
+      return;
+    }
+  });
+
+  loadLeague();
+
   // initial settings load for visible tab
   let savedTab = 'overview';
   try { savedTab = localStorage.getItem('css_tab') || 'overview'; } catch (e) {}
-  if (['match', 'server'].includes(savedTab)) switchTab(savedTab);
+  if (['match', 'server', 'league'].includes(savedTab)) switchTab(savedTab);
 })();

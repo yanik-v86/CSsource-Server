@@ -429,6 +429,105 @@
   </div>
 </section>
 
+<!-- ============ ЛИГА (INTEGRATION API) ============ -->
+<section class="panel" id="panel-league">
+  <div class="card">
+    <div class="card-head">
+      <h3>Подключение к сайту лиги</h3>
+      <span class="badge" id="league-conn-badge">не подключено</span>
+    </div>
+    <p class="muted">
+      Сервер сам опрашивает готовые матчи, закрепляет их за собой, шлёт heartbeat
+      и после каждой карты отправляет счёт и статистику игроков через
+      <code>/api/integration/v1</code>. Неотправленные отчёты хранятся на диске
+      и повторяются после перезапуска панели.
+    </p>
+    <form id="league-config-form">
+      <div class="fields">
+        <label class="field">
+          <span class="field-label">URL API</span>
+          <input type="text" id="league-api-url" placeholder="http://localhost:3000/api/integration/v1">
+        </label>
+        <label class="field">
+          <span class="field-label">Токен сервера (Bearer)</span>
+          <input type="password" id="league-token" autocomplete="off" placeholder="nl_srv_...">
+        </label>
+        <label class="field switch-field">
+          <span class="field-label">Интеграция включена</span>
+          <span class="switch">
+            <input type="checkbox" id="league-enabled">
+            <span class="slider"></span>
+          </span>
+        </label>
+        <label class="field switch-field">
+          <span class="field-label">Автоматически забирать готовый матч</span>
+          <span class="switch">
+            <input type="checkbox" id="league-auto-claim">
+            <span class="slider"></span>
+          </span>
+        </label>
+        <label class="field switch-field">
+          <span class="field-label">Применять формат и команды матча к серии</span>
+          <span class="switch">
+            <input type="checkbox" id="league-auto-apply">
+            <span class="slider"></span>
+          </span>
+        </label>
+      </div>
+      <div class="form-foot">
+        <button class="btn primary" type="submit">Сохранить настройки</button>
+        <button class="btn ghost" type="button" id="league-test">Проверить подключение</button>
+        <button class="btn ghost" type="button" id="league-refresh">Обновить</button>
+        <span class="muted" id="league-conn-info"></span>
+      </div>
+    </form>
+  </div>
+
+  <div class="grid grid-2">
+    <div class="card">
+      <div class="card-head">
+        <h3>Активный матч</h3>
+        <span class="badge" id="league-match-badge">—</span>
+      </div>
+      <div id="league-active" class="league-active">
+        <p class="muted">Активного матча нет.</p>
+      </div>
+      <div class="actions">
+        <button class="btn small" type="button" id="league-heartbeat" disabled>Heartbeat</button>
+        <button class="btn small" type="button" id="league-sync-players" disabled>Обновить игроков</button>
+        <button class="btn small danger" type="button" id="league-release" disabled>Освободить матч</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h3>Готовые матчи</h3>
+        <span class="badge" id="league-ready-count">0</span>
+      </div>
+      <div id="league-ready" class="league-list">
+        <p class="muted">Нет готовых матчей.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <h3>Очередь отправки карт</h3>
+      <span class="badge" id="league-queue-count">0</span>
+    </div>
+    <div id="league-queue" class="league-list">
+      <p class="muted">Очередь пуста.</p>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><h3>Журнал интеграции</h3></div>
+    <div id="league-log" class="league-log">
+      <p class="muted">Событий пока нет.</p>
+    </div>
+  </div>
+</section>
+
 <!-- ============ УВЕДОМЛЕНИЕ О ПОБЕДЕ В ТУРНИРЕ ============ -->
 <div class="win-notice-backdrop" id="tournament-win-modal"{% if not notification %} hidden{% endif %}>
   <div class="win-notice" role="alertdialog" aria-modal="true" aria-labelledby="win-notice-title" aria-describedby="win-notice-hint">

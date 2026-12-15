@@ -802,3 +802,62 @@ body.win-notice-open { overflow: hidden; }
 }
 .registry-require .field-help { display: block; margin-top: 4px; line-height: 1.4; }
 .registry-require code { font-family: var(--mono); color: var(--accent); }
+
+/* ---------------- League integration ---------------- */
+#league-config-form .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#league-config-form .switch-field { min-height: 44px; }
+.league-active .league-match-head { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+.league-vs { color: var(--accent); font-weight: 700; padding: 0 4px; }
+.league-score-line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 8px 0 12px; }
+.league-score { font-size: 2rem; font-weight: 800; line-height: 1; color: var(--accent); }
+.league-maps { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+.league-map-row {
+  display: grid; grid-template-columns: 70px 1fr 32px 12px 32px 70px;
+  align-items: center; gap: 6px;
+  background: #0b1119; border: 1px solid var(--border); border-radius: 8px;
+  padding: 7px 10px; font-size: 0.84rem;
+}
+.league-map-row .mono:first-child { color: var(--muted); }
+.league-win { color: var(--ok); font-weight: 700; }
+.league-current-map {
+  background: rgba(77, 171, 247, 0.07); border: 1px solid rgba(77, 171, 247, 0.25);
+  border-radius: 9px; padding: 10px 12px; margin-bottom: 10px;
+  display: flex; flex-direction: column; gap: 4px; font-size: 0.86rem;
+}
+.league-sides { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 4px; }
+.league-side-chip {
+  font-size: 0.72rem; color: var(--muted);
+  background: #0b1119; border: 1px solid var(--border-strong);
+  border-radius: 6px; padding: 3px 7px;
+}
+.league-list { display: flex; flex-direction: column; gap: 8px; }
+.league-ready-row, .league-queue-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  background: #0b1119; border: 1px solid var(--border); border-radius: 9px;
+  padding: 10px 12px; font-size: 0.86rem;
+}
+.league-ready-row .muted, .league-queue-row .muted { font-size: 0.76rem; margin-top: 2px; }
+.league-queue-row .row-actions { align-items: center; }
+.league-log {
+  display: flex; flex-direction: column; gap: 4px;
+  max-height: 280px; overflow-y: auto;
+  font-size: 0.82rem;
+  background: #080d14; border: 1px solid var(--border); border-radius: 9px;
+  padding: 10px 12px;
+}
+.league-log-row { display: grid; grid-template-columns: 74px 1fr; gap: 10px; padding: 2px 0; }
+.league-log-row.error { color: #ff9aa5; }
+.league-log-row.ok { color: #7ff0c8; }
+.league-log-row.warn { color: #ffc09a; }
+@media (max-width: 700px) {
+  #league-config-form .fields { grid-template-columns: 1fr; }
+  .league-map-row { grid-template-columns: 56px 1fr 28px 10px 28px 56px; }
+  .league-ready-row, .league-queue-row { flex-direction: column; align-items: stretch; }
+}
+
+/* ---------------- League roster accounts ---------------- */
+.league-roster { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
+.league-roster .card-head { margin-bottom: 8px; }
+.league-roster .card-head h3 { font-size: 0.95rem; }
+.league-roster .table-wrap { margin-top: 10px; }
+.league-roster .players-table th, .league-roster .players-table td { padding: 7px 8px; font-size: 0.82rem; }

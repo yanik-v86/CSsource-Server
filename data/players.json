@@ -13,6 +13,62 @@
       "password": "123",
       "team": "t",
       "steamid": ""
+    },
+    {
+      "id": "49395331670d",
+      "name": "Fenrir",
+      "password": "KLN4KH25",
+      "team": "t",
+      "steamid": ""
+    },
+    {
+      "id": "445f22470264",
+      "name": "Luna",
+      "password": "LXS265PY",
+      "team": "t",
+      "steamid": ""
+    },
+    {
+      "id": "54c9a48a0a15",
+      "name": "Rook",
+      "password": "6QJCMP7S",
+      "team": "t",
+      "steamid": ""
+    },
+    {
+      "id": "d054161c88ac",
+      "name": "Stalker",
+      "password": "A2QXTJDX",
+      "team": "t",
+      "steamid": ""
+    },
+    {
+      "id": "50eb2940b29b",
+      "name": "Cipher",
+      "password": "U2MBRSUL",
+      "team": "ct",
+      "steamid": ""
+    },
+    {
+      "id": "a9a164653850",
+      "name": "Echo",
+      "password": "PX56HGTH",
+      "team": "ct",
+      "steamid": ""
+    },
+    {
+      "id": "1b8a500e6db7",
+      "name": "Glitch",
+      "password": "JV28CFD8",
+      "team": "ct",
+      "steamid": ""
+    },
+    {
+      "id": "c03c01ef9134",
+      "name": "Nova",
+      "password": "27CY88F7",
+      "team": "ct",
+      "steamid": ""
     }
   ]
 }
