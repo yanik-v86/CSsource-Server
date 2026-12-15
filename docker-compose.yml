@@ -1,0 +1,45 @@
+services:
+  css-server:
+    build: .
+    container_name: css-kiberone
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      - IP=0.0.0.0
+      - PORT=27015
+      - MAXPLAYERS=20
+      - MAP=de_dust2
+      - SV_LAN=1
+      - RCON_HOST=127.0.0.1
+      - RCON_PORT=27015
+      - RCON_PASSWORD=kiberone_css_rcon_2026
+      - WEB_PORT=18081
+      - WEB_PASSWORD=css_admin_2026
+      - WEB_SECRET_KEY=css-kiberone-secret-change-me
+      - LOGS_DIR=/home/csserver/css-server/cstrike/logs
+      # Опционально: Game Server Login Token для листинга в интернете
+      - GSLT=${GSLT:-}
+    volumes:
+      # Монтируем отдельные файлы, чтобы не скрывать штатные cfg CS:S
+      - ./server/cstrike/cfg/server.cfg:/home/csserver/css-server/cstrike/cfg/server.cfg:rw
+      - ./server/cstrike/cfg/match_3x3.cfg:/home/csserver/css-server/cstrike/cfg/match_3x3.cfg:rw
+      - ./server/cstrike/cfg/match_4x4.cfg:/home/csserver/css-server/cstrike/cfg/match_4x4.cfg:rw
+      - ./server/cstrike/cfg/match_5x5.cfg:/home/csserver/css-server/cstrike/cfg/match_5x5.cfg:rw
+      - ./server/cstrike/cfg/warmup.cfg:/home/csserver/css-server/cstrike/cfg/warmup.cfg:rw
+      - ./server/cstrike/cfg/public.cfg:/home/csserver/css-server/cstrike/cfg/public.cfg:rw
+      - ./server/cstrike/cfg/banned_user.cfg:/home/csserver/css-server/cstrike/cfg/banned_user.cfg:rw
+      - ./server/cstrike/cfg/banned_ip.cfg:/home/csserver/css-server/cstrike/cfg/banned_ip.cfg:rw
+      - ./server/cstrike/mapcycle.txt:/home/csserver/css-server/cstrike/mapcycle.txt:rw
+      - ./server/cstrike/motd.txt:/home/csserver/css-server/cstrike/motd.txt:rw
+      - ./logs:/home/csserver/css-server/cstrike/logs:rw
+      - ./data:/home/csserver/web/state:rw
+    cap_add:
+      - NET_ADMIN
+    stdin_open: true
+    tty: true
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:18081/login', timeout=3).status==200 else 1)\""]
+      interval: 30s
+      timeout: 8s
+      retries: 5
+      start_period: 40s

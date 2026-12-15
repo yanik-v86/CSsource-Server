@@ -1,0 +1,17 @@
+de_dust2
+de_inferno
+de_nuke
+de_train
+de_aztec
+de_cbble
+de_chateau
+de_piranesi
+de_prodigy
+de_tides
+de_dust
+cs_office
+cs_italy
+cs_havana
+cs_compound
+cs_militia
+cs_assault

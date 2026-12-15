@@ -1,0 +1,313 @@
+{% extends "base.html" %}
+{% block title %}Панель · KIBERONE CS:S{% endblock %}
+
+{% macro setting_input(item) %}
+  {% if item.type == 'bool' %}
+    <label class="field switch-field">
+      <span class="field-label">{{ item.label }}</span>
+      <span class="switch">
+        <input type="checkbox" data-cvar="{{ item.cvar }}">
+        <span class="slider"></span>
+      </span>
+      {% if item.help %}<span class="field-help">{{ item.help }}</span>{% endif %}
+    </label>
+  {% elif item.type == 'number' %}
+    <label class="field">
+      <span class="field-label">{{ item.label }}</span>
+      <input type="number" data-cvar="{{ item.cvar }}"
+             min="{{ item.min|default(0) }}" max="{{ item.max|default(99999) }}"
+             step="{{ item.step|default(1) }}">
+      {% if item.help %}<span class="field-help">{{ item.help }}</span>{% endif %}
+    </label>
+  {% else %}
+    <label class="field">
+      <span class="field-label">{{ item.label }}</span>
+      <input type="text" data-cvar="{{ item.cvar }}">
+      {% if item.help %}<span class="field-help">{{ item.help }}</span>{% endif %}
+    </label>
+  {% endif %}
+{% endmacro %}
+
+{% block content %}
+
+<!-- ============ ОБЗОР ============ -->
+<section class="panel active" id="panel-overview">
+  <div class="grid grid-4">
+    <div class="card stat">
+      <span class="stat-label">Карта</span>
+      <span class="stat-value" id="stat-map">—</span>
+      <span class="stat-sub" id="stat-hostname">—</span>
+    </div>
+    <div class="card stat">
+      <span class="stat-label">Игроки</span>
+      <span class="stat-value"><span id="stat-players">0</span><small>/<span id="stat-max">0</span></small></span>
+      <span class="stat-sub" id="stat-address">—</span>
+    </div>
+    <div class="card stat">
+      <span class="stat-label">Статус</span>
+      <span class="stat-value" id="stat-state">—</span>
+      <span class="stat-sub" id="stat-version">—</span>
+    </div>
+    <div class="card stat">
+      <span class="stat-label">Порты</span>
+      <span class="stat-value">{{ rcon_port }}</span>
+      <span class="stat-sub">веб-порт {{ web_port }} · Source RCON</span>
+    </div>
+  </div>
+
+  <div class="grid grid-2">
+    <div class="card">
+      <div class="card-head"><h3>Быстрые действия</h3></div>
+      <div class="actions">
+        <button class="btn" data-action="restart-round">↻ Перезапустить раунд</button>
+        <button class="btn danger" data-action="restart-match">⟲ Рестарт матча</button>
+      </div>
+      <form class="inline-form" id="say-form">
+        <input type="text" name="message" placeholder="Сообщение всем игрокам в чат…" required>
+        <button class="btn primary" type="submit">Отправить</button>
+      </form>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h3>Консоль RCON</h3><span class="badge">Source</span></div>
+      <form class="inline-form" id="console-form">
+        <input type="text" name="command" placeholder="например: status, sv_gravity 800" required>
+        <button class="btn primary" type="submit">Выполнить</button>
+      </form>
+      <pre class="console" id="console-out">// вывод команд появится здесь</pre>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><h3>Killfeed</h3><span class="badge" id="kf-count">0</span></div>
+    <div class="killfeed" id="killfeed">
+      <p class="muted">Ожидание событий из логов сервера…</p>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><h3>Игроки онлайн</h3><span class="badge" id="ov-count">0</span></div>
+    <div class="table-wrap">
+      <table class="players-table" id="ov-players"></table>
+    </div>
+  </div>
+</section>
+
+<!-- ============ ИГРОКИ ============ -->
+<section class="panel" id="panel-players">
+  <div class="card">
+    <div class="card-head"><h3>Игроки на сервере</h3><span class="badge" id="pl-count">0</span></div>
+    <p class="muted">
+      Кнопки <b>CT</b> / <b>T</b> переводят игрока в команду, <b>Имя</b> — переименовывает.
+      {% if sourcemod %}
+        <span class="badge ok">SourceMod подключён</span>
+      {% else %}
+        <span class="badge warn">SourceMod не найден</span> — переименование и смена команды
+        заработают после пересборки образа (<code>./stop.sh &amp;&amp; ./start.sh</code>).
+      {% endif %}
+    </p>
+    <div class="table-wrap">
+      <table class="players-table" id="pl-players"></table>
+    </div>
+  </div>
+</section>
+
+<!-- ============ СОБЫТИЯ ============ -->
+<section class="panel" id="panel-events">
+  <div class="grid grid-2">
+    <div class="card">
+      <div class="card-head"><h3>Лента событий</h3><span class="badge" id="ev-count">0</span></div>
+      <p class="muted">Убийства, подключения, смена команд и чат — в реальном времени из логов CS:S.</p>
+      <div class="chips event-filters" id="event-filters">
+        <button type="button" class="chip active" data-filter="all">Все</button>
+        <button type="button" class="chip" data-filter="kill">Убийства</button>
+        <button type="button" class="chip" data-filter="connect">Подключения</button>
+        <button type="button" class="chip" data-filter="say">Чат</button>
+      </div>
+      <div class="event-feed" id="event-feed">
+        <p class="muted">Ожидание событий…</p>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h3>Статистика игроков</h3>
+        <button class="btn ghost small" id="stats-reset" type="button">Сбросить</button>
+      </div>
+      <p class="muted">Kill/death считается по текущим логам сервера.</p>
+      <div class="table-wrap">
+        <table class="players-table" id="stats-table"></table>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ МАТЧ ============ -->
+<section class="panel" id="panel-match">
+  <div class="card">
+    <div class="card-head"><h3>Условие победы</h3></div>
+    <p class="muted">Сколько побед нужно команде, чтобы завершить карту. Для турниров «до 2 побед», «до 3 побед» и т.д.</p>
+    <div class="chips" id="winlimit-chips">
+      {% for n in [1, 2, 3, 4, 5, 8, 16] %}
+        <button type="button" class="chip" data-winlimit="{{ n }}">До {{ n }} побед</button>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><h3>Настройки матча</h3></div>
+    <form class="settings-form" data-group="match">
+      <div class="fields">
+        {% for item in match_settings %}{{ setting_input(item) }}{% endfor %}
+      </div>
+      <div class="form-foot">
+        <button class="btn primary" type="submit">Применить настройки матча</button>
+        <button class="btn ghost" type="button" data-reload-settings>Обновить значения</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><h3>Готовые конфиги</h3></div>
+    <div class="chips">
+      {% for key, name in configs.items() %}
+        <button type="button" class="chip preset" data-config="{{ key }}">{{ name }}</button>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+
+<!-- ============ СЕРВЕР ============ -->
+<section class="panel" id="panel-server">
+  <div class="card">
+    <div class="card-head"><h3>Настройки сервера</h3></div>
+    <form class="settings-form" data-group="server">
+      <div class="fields">
+        {% for item in server_settings %}{{ setting_input(item) }}{% endfor %}
+      </div>
+      <div class="form-foot">
+        <button class="btn primary" type="submit">Применить настройки сервера</button>
+        <button class="btn ghost" type="button" data-reload-settings>Обновить значения</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <h3>Приветствие при подключении</h3>
+      {% if sourcemod %}
+        <span class="badge ok">личное сообщение</span>
+      {% else %}
+        <span class="badge warn">общий чат</span>
+      {% endif %}
+    </div>
+    <p class="muted">
+      Сообщение отправляется игроку, когда он входит на сервер.
+      Подстановка <code>{name}</code> заменяется на имя игрока.
+      MOTD-экран показывается в игре при подключении.
+    </p>
+    <form id="welcome-form" class="welcome-form">
+      <div class="grid grid-2 welcome-grid">
+        <label class="field switch-field">
+          <span class="field-label">Приветствие в чате</span>
+          <span class="switch">
+            <input type="checkbox" id="welcome-enabled" {% if welcome.enabled %}checked{% endif %}>
+            <span class="slider"></span>
+          </span>
+        </label>
+        <label class="field switch-field">
+          <span class="field-label">Показывать MOTD</span>
+          <span class="switch">
+            <input type="checkbox" id="welcome-motd-enabled" {% if welcome.motd_enabled %}checked{% endif %}>
+            <span class="slider"></span>
+          </span>
+        </label>
+      </div>
+      <label class="field">
+        <span class="field-label">Текст приветствия</span>
+        <input type="text" id="welcome-message" maxlength="200"
+               value="{{ welcome.message }}" placeholder="Добро пожаловать, {name}!">
+      </label>
+      <label class="field">
+        <span class="field-label">Текст MOTD-экрана</span>
+        <textarea id="welcome-motd" rows="4" maxlength="2000"
+                  placeholder="Добро пожаловать на турнирный сервер!">{{ welcome.motd }}</textarea>
+      </label>
+      <div class="form-foot">
+        <button class="btn primary" type="submit">Сохранить приветствие</button>
+        <span class="muted" id="welcome-hint"></span>
+      </div>
+    </form>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><h3>Подключение</h3></div>
+    <p class="muted">В консоли игры выполните <code>connect &lt;IP&gt;:{{ rcon_port }}</code>. Для LAN-режима сервер не публикуется в интернет-списке.</p>
+  </div>
+</section>
+
+<!-- ============ КАРТЫ ============ -->
+<section class="panel" id="panel-maps">
+  <div class="card">
+    <div class="card-head"><h3>Сменить карту</h3><span class="badge">{{ maps|length }}</span></div>
+    <div class="map-grid">
+      {% for m in maps %}
+        <button type="button" class="map-btn" data-map="{{ m }}">{{ m }}</button>
+      {% endfor %}
+      {% if not maps %}<p class="muted">Карты не найдены в cstrike/maps.</p>{% endif %}
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><h3>Mapcycle</h3></div>
+    {% if mapcycle %}
+      <ol class="mapcycle">
+        {% for m in mapcycle %}<li>{{ m }}</li>{% endfor %}
+      </ol>
+    {% else %}
+      <p class="muted">Файл mapcycle.txt пуст или не найден.</p>
+    {% endif %}
+  </div>
+</section>
+
+<!-- ============ ТУРНИР ============ -->
+<section class="panel" id="panel-tournament">
+  <div class="card">
+    <div class="card-head"><h3>Серия (Best of)</h3></div>
+    <p class="muted">Счёт по картам в серии. Формат задаёт, сколько карт нужно выиграть.</p>
+
+    <div class="series-head">
+      <label class="field">
+        <span class="field-label">Название матча</span>
+        <input type="text" id="series-name" placeholder="Финал · команда A vs команда B">
+      </label>
+      <label class="field">
+        <span class="field-label">Формат</span>
+        <select id="series-format">
+          {% for f in formats %}<option value="{{ f }}">{{ f }}</option>{% endfor %}
+        </select>
+      </label>
+    </div>
+
+    <div class="scoreboard">
+      <div class="team ct">
+        <span class="team-name">CT</span>
+        <span class="team-score" id="score-ct">0</span>
+        <button class="btn small" data-series-add="ct">+ карта</button>
+      </div>
+      <div class="vs">VS<span class="target" id="series-target">до 2</span></div>
+      <div class="team t">
+        <span class="team-name">T</span>
+        <span class="team-score" id="score-t">0</span>
+        <button class="btn small" data-series-add="t">+ карта</button>
+      </div>
+    </div>
+
+    <div class="form-foot">
+      <button class="btn ghost" id="series-reset">Сбросить серию</button>
+      <span class="muted" id="series-hint"></span>
+    </div>
+  </div>
+</section>
+
+{% endblock %}

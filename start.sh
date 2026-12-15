@@ -1,0 +1,15 @@
+#!/bin/bash
+cd "$(dirname "$0")"
+echo "=== Запуск контейнера CS:S KIBERone ==="
+docker compose up -d --build
+echo ""
+echo "=============================================="
+echo "Сервер Counter-Strike: Source запущен!"
+echo "Игровой сервер:  0.0.0.0:27015 (UDP/TCP)"
+echo "Веб-админка:     http://<ваш-IP>:18081"
+echo "Пароль веб-админки: css_admin_2026 (измените в docker-compose.yml)"
+echo "=============================================="
+echo ""
+echo "Логи: docker compose logs -f"
+echo "Остановка: ./stop.sh"
+echo "Статус: ./status.sh"
