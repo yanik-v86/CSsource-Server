@@ -28,6 +28,7 @@ MOTD_PATH = os.path.join(CSTRIKE_DIR, 'motd.txt')
 MOTD_TEXT_PATH = os.path.join(CSTRIKE_DIR, 'motd_text.txt')
 STATS_PATH = os.path.join(STATE_DIR, 'stats.json')
 REGISTRY_PATH = os.path.join(STATE_DIR, 'players.json')
+REGISTRY_SETTINGS_PATH = os.path.join(STATE_DIR, 'registry.json')
 SETTINGS_STATE_PATH = os.path.join(STATE_DIR, 'settings.json')
 PANEL_CFG_PATH = os.path.join(CFG_DIR, 'panel.cfg')
 SOURCEMOD_DIR = os.path.join(CSTRIKE_DIR, 'addons', 'sourcemod')
@@ -169,12 +170,49 @@ def auth_plugin_available() -> bool:
 # Регистрация игроков (вход по паролю -> имя + команда)
 # ---------------------------------------------------------------------------
 REGISTRY_TEAMS = ('ct', 't', 'spec')
+PASSWORD_MIN_LENGTH = 3
+PASSWORD_MAX_LENGTH = 64
+PASSWORD_DEFAULT_LENGTH = 4
 _registry_lock = threading.Lock()
+_registry_settings_lock = threading.Lock()
 
 
 def _clean_registry_name(value) -> str:
     name = re.sub(r'[\x00-\x1f\x7f\t"]', ' ', str(value or ''))
     return re.sub(r'\s+', ' ', name).strip()[:32]
+
+
+def _clamp_password_length(value) -> int:
+    try:
+        length = int(value)
+    except (TypeError, ValueError):
+        return PASSWORD_DEFAULT_LENGTH
+    return max(PASSWORD_MIN_LENGTH, min(PASSWORD_MAX_LENGTH, length))
+
+
+def get_password_length() -> int:
+    """Длина автоматически генерируемых паролей игроков (3–64, по умолчанию 4)."""
+    with _registry_settings_lock:
+        try:
+            with open(REGISTRY_SETTINGS_PATH, encoding='utf-8') as f:
+                stored = json.load(f)
+        except (OSError, ValueError):
+            return PASSWORD_DEFAULT_LENGTH
+        if not isinstance(stored, dict) or 'password_length' not in stored:
+            return PASSWORD_DEFAULT_LENGTH
+        return _clamp_password_length(stored.get('password_length'))
+
+
+def set_password_length(value) -> int:
+    length = _clamp_password_length(value)
+    with _registry_settings_lock:
+        try:
+            os.makedirs(STATE_DIR, exist_ok=True)
+            with open(REGISTRY_SETTINGS_PATH, 'w', encoding='utf-8') as f:
+                json.dump({'password_length': length}, f, ensure_ascii=False, indent=2)
+        except OSError:
+            pass
+    return length
 
 
 def _clean_password(value) -> str:
@@ -184,7 +222,10 @@ def _clean_password(value) -> str:
     return value
 
 
-def _gen_password(length=8) -> str:
+def _gen_password(length=None) -> str:
+    if length is None:
+        length = get_password_length()
+    length = _clamp_password_length(length)
     alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
     return ''.join(secrets.choice(alphabet) for _ in range(length))
 
@@ -1411,6 +1452,32 @@ def api_registry_get():
         'players': load_registry(),
         'auth_plugin': auth_plugin_available(),
         'require_auth': get_auth_require(),
+        'password_length': get_password_length(),
+        'password_min_length': PASSWORD_MIN_LENGTH,
+        'password_max_length': PASSWORD_MAX_LENGTH,
+    })
+
+
+@app.route('/api/registry/password-length', methods=['POST'])
+@login_required
+def api_registry_password_length():
+    payload = request.get_json(silent=True) or request.form
+    raw = payload.get('password_length')
+    try:
+        length = int(raw)
+    except (TypeError, ValueError):
+        return jsonify({'ok': False, 'error': 'Укажите целое число символов'}), 400
+    if not (PASSWORD_MIN_LENGTH <= length <= PASSWORD_MAX_LENGTH):
+        return jsonify({
+            'ok': False,
+            'error': f'Длина пароля: от {PASSWORD_MIN_LENGTH} до {PASSWORD_MAX_LENGTH} символов',
+        }), 400
+    length = set_password_length(length)
+    return jsonify({
+        'ok': True,
+        'password_length': length,
+        'password_min_length': PASSWORD_MIN_LENGTH,
+        'password_max_length': PASSWORD_MAX_LENGTH,
     })
 
 

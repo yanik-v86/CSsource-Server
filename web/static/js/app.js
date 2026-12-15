@@ -314,8 +314,23 @@
 
   // ---------- player registry ----------
   let registryPlayers = [];
+  let registryPasswordLength = 4;
 
-  function renderRegistry(players, authPlugin, requireAuth) {
+  function applyPasswordLength(length) {
+    const value = Number(length) || 4;
+    registryPasswordLength = value;
+    const input = $('#reg-password-length');
+    if (input) input.value = value;
+    const regPassword = $('#reg-password');
+    if (regPassword) regPassword.placeholder = 'Пусто — сгенерировать (' + value + ' симв.)';
+    const help = $('#reg-edit-password-help');
+    if (help) {
+      help.textContent = '3–64 символа без пробелов. Оставьте пустым — сгенерируем автоматически (' +
+        value + ' симв.).';
+    }
+  }
+
+  function renderRegistry(players, authPlugin, requireAuth, passwordLength) {
     const table = $('#registry-table');
     if (!table) return;
     registryPlayers = players || [];
@@ -330,6 +345,7 @@
       const req = $('#reg-require');
       if (req) req.checked = requireAuth;
     }
+    if (passwordLength != null) applyPasswordLength(passwordLength);
     if (!registryPlayers.length) {
       table.innerHTML = '<tbody><tr><td colspan="5" class="empty">Пока нет зарегистрированных игроков</td></tr></tbody>';
       return;
@@ -358,9 +374,30 @@
     if (!$('#registry-table')) return;
     try {
       const data = await api('/api/registry');
-      renderRegistry(data.players, data.auth_plugin, data.require_auth);
+      renderRegistry(data.players, data.auth_plugin, data.require_auth, data.password_length);
     } catch (e) { /* тихо */ }
   }
+
+  const regPasswordLength = $('#reg-password-length');
+  if (regPasswordLength) regPasswordLength.addEventListener('change', async () => {
+    const value = parseInt(regPasswordLength.value, 10);
+    if (!Number.isInteger(value) || value < 3 || value > 64) {
+      toast('Длина пароля: от 3 до 64 символов', 'err');
+      regPasswordLength.value = registryPasswordLength;
+      return;
+    }
+    try {
+      const data = await api('/api/registry/password-length', {
+        method: 'POST',
+        body: { password_length: value },
+      });
+      applyPasswordLength(data.password_length);
+      toast('Длина генерируемых паролей: ' + data.password_length + ' симв.', 'ok');
+    } catch (e) {
+      regPasswordLength.value = registryPasswordLength;
+      toast('Ошибка: ' + e.message, 'err');
+    }
+  });
 
   const regRequire = $('#reg-require');
   if (regRequire) regRequire.addEventListener('change', async () => {

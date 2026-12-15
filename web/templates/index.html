@@ -141,6 +141,17 @@
         <span class="slider"></span>
       </label>
     </div>
+    <div class="registry-require">
+      <div>
+        <div class="field-label">Длина генерируемых паролей</div>
+        <div class="field-help">
+          Сколько символов будет в автоматически созданном пароле игрока.
+          Минимум — 3 символа, по умолчанию — 4.
+        </div>
+      </div>
+      <input type="number" id="reg-password-length" min="3" max="64" step="1" value="4"
+             style="width:84px;text-align:center;" title="Длина пароля (3–64)">
+    </div>
     <form id="registry-form" class="registry-form">
       <div class="fields">
         <label class="field">
@@ -182,7 +193,7 @@
       <label class="field">
         <span class="field-label">Новый пароль</span>
         <input type="text" id="reg-edit-password" maxlength="64" autocomplete="off" placeholder="Пусто — сгенерировать новый">
-        <span class="field-help">3–64 символа без пробелов. Оставьте пустым — сгенерируем автоматически.</span>
+        <span class="field-help" id="reg-edit-password-help">3–64 символа без пробелов. Оставьте пустым — сгенерируем автоматически.</span>
       </label>
       <div class="form-foot">
         <button class="btn primary" type="submit">Сохранить пароль</button>

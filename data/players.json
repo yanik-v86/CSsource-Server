@@ -46,27 +46,55 @@
       "id": "50eb2940b29b",
       "name": "Cipher",
       "password": "U2MBRSUL",
-      "team": "ct",
+      "team": "t",
       "steamid": ""
     },
     {
       "id": "a9a164653850",
       "name": "Echo",
       "password": "PX56HGTH",
-      "team": "ct",
+      "team": "t",
       "steamid": ""
     },
     {
       "id": "1b8a500e6db7",
       "name": "Glitch",
       "password": "JV28CFD8",
-      "team": "ct",
+      "team": "t",
       "steamid": ""
     },
     {
       "id": "c03c01ef9134",
       "name": "Nova",
       "password": "27CY88F7",
+      "team": "t",
+      "steamid": ""
+    },
+    {
+      "id": "27d740fbf977",
+      "name": "Kira",
+      "password": "Z5EZM2TG",
+      "team": "ct",
+      "steamid": ""
+    },
+    {
+      "id": "d9351708bdfe",
+      "name": "Nox",
+      "password": "JLAQSU8Z",
+      "team": "ct",
+      "steamid": ""
+    },
+    {
+      "id": "e2ffb9a4c060",
+      "name": "Pulse",
+      "password": "AN6WQWTJ",
+      "team": "ct",
+      "steamid": ""
+    },
+    {
+      "id": "b567ca285d46",
+      "name": "Wraith",
+      "password": "BPFZ3DRJ",
       "team": "ct",
       "steamid": ""
     }

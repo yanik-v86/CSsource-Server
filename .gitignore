@@ -7,3 +7,4 @@ data/tournament_notification.json
 .DS_Store
 data/league.json
 data/integration.json
+data/registry.json
